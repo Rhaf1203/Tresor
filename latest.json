@@ -1,0 +1,11 @@
+{
+  "version": "0.5.2",
+  "notes": "View zoom (Ctrl+/Ctrl-), brute-force lockout after 5 wrong passwords, multi-file drag-and-drop, password recovery flow, and automatic in-app updates.",
+  "pub_date": "2026-06-21T00:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "",
+      "url": "https://github.com/Rhaf1203/FileVault/releases/download/v0.5.2/Tresor_0.5.2_x64-setup.exe"
+    }
+  }
+}

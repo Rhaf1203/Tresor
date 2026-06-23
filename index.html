@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/tresor.svg" />
+    <!-- Pinch-zoom stays enabled (WCAG 1.4.4); inputs use 16px on touch devices to prevent iOS focus-zoom instead -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#E6A000" />
+    <meta name="description" content="Tresor — an encrypted personal document vault. Track IDs, passports, and licenses, get expiry warnings, and sync across desktop and web." />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Tresor" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Social sharing (og:image must be an absolute URL — set VITE_SITE_URL in .env to your deployed domain) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Tresor — your encrypted document vault" />
+    <meta property="og:description" content="Track IDs, passports, and licenses, get expiry warnings, and sync across desktop and web. Files are encrypted before they leave your device." />
+    <meta property="og:image" content="%VITE_SITE_URL%/icon-512.png" />
+    <meta property="og:url" content="%VITE_SITE_URL%/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Tresor — your encrypted document vault" />
+    <meta name="twitter:description" content="Track IDs, passports, and licenses, get expiry warnings, and sync across desktop and web." />
+    <meta name="twitter:image" content="%VITE_SITE_URL%/icon-512.png" />
+
+    <title>Tresor — encrypted document vault &amp; expiry tracker</title>
+  </head>
+
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
