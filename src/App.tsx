@@ -1227,7 +1227,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ background: `${profile.color}25`, color: profile.color }}>
                     {documents.length} file{documents.length !== 1 ? "s" : ""}
                   </span>
-                  <span className="text-[11px] text-muted-foreground">{encKey ? "🔒 Encrypted" : "Personal Vault"}</span>
+                  <span className="text-[11px] text-muted-foreground">{profile.password ? "🔒 Password-protected" : "Personal Vault"}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -1644,7 +1644,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   </button>
                 )}
                 <p className="text-[10px] text-muted-foreground truncate mt-0.5">
-                  {documents.length} file{documents.length !== 1 ? "s" : ""} · {encKey ? "🔒 Encrypted" : "Personal Vault"}
+                  {documents.length} file{documents.length !== 1 ? "s" : ""} · {profile.password ? "🔒 Password-protected" : "Personal Vault"}
                 </p>
                 <p className="text-[10px] truncate mt-0.5">
                   <span className="font-semibold" style={{ color: profile.color }}>{pct}%</span>

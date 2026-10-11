@@ -76,7 +76,7 @@ export default function PrivacyModal({ onClose }: Props) {
             <p className="text-muted-foreground mb-2">Your files are protected at multiple levels:</p>
             <ul className="list-disc list-inside space-y-1 text-muted-foreground">
               <li>Files are encrypted on your device using AES-256-GCM before upload</li>
-              <li>Encryption keys are derived from your vault password using PBKDF2-SHA256 and never leave your device</li>
+              <li>Encryption keys are derived from your vault password using PBKDF2-SHA256 (or, for profiles without a password, generated and stored only on your device) and never leave your device</li>
               <li>All data in transit is protected by HTTPS/TLS</li>
               <li>Your password is hashed before being stored — we cannot recover it</li>
               <li>Row-level security on our database ensures your data is only accessible by your account</li>

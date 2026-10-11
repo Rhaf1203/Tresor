@@ -17,9 +17,9 @@ export default function NotFoundPage() {
         <TresorIcon size={30} className="text-[#E8A020]" />
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-semibold tracking-widest text-[#6b6358]">404</p>
+        <p className="text-sm font-semibold tracking-widest text-[#a89f91]">404</p>
         <h1 className="text-3xl font-bold tracking-tight">This page doesn't exist.</h1>
-        <p className="max-w-sm text-sm leading-relaxed text-[#6b6358]">
+        <p className="max-w-sm text-sm leading-relaxed text-[#a89f91]">
           The address may be mistyped, or the page may have moved.
         </p>
       </div>

@@ -42,7 +42,9 @@ export async function pushDocument(doc: Document, profileId: string, userId: str
   // Use storagePath already set (e.g. from web upload), or generate and upload on Tauri
   let sp: string | null = doc.storagePath ?? null;
 
-  if (isTauri) {
+  // Unencrypted files (profiles with no password) never leave the device —
+  // there's no secret to protect them with once they're in cloud storage.
+  if (isTauri && doc.encrypted) {
     const { readFile, exists } = await import("@tauri-apps/plugin-fs");
     // A missing local file is not an error (metadata-only doc); a failed upload is.
     if (await exists(doc.filePath)) {

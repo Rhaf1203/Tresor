@@ -161,3 +161,38 @@ select { appearance: none; }
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px; }
 }
+
+/* ── Landing page utilities ──────────────────────────────── */
+.nav-link {
+  color: #a89f91;
+  outline: none;
+}
+.nav-link:hover {
+  color: #f0ebe0;
+  background: #1a1815;
+}
+.nav-link:focus-visible {
+  box-shadow: 0 0 0 2px #E8A020;
+}
+
+@keyframes shimmer-sweep {
+  0%   { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+.shimmer-btn {
+  background: linear-gradient(90deg, #c47d10 0%, #E8A020 30%, #f5c842 50%, #E8A020 70%, #c47d10 100%);
+  background-size: 300% auto;
+  animation: shimmer-sweep 3s linear infinite;
+}
+
+@keyframes float-window {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-7px); }
+}
+.float-window { animation: float-window 5s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-btn  { animation: none; background: #E8A020; }
+  .float-window { animation: none; }
+}
+

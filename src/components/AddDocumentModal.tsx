@@ -94,6 +94,12 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
   const fileInputRef                  = useRef<HTMLInputElement>(null);
   const cameraInputRef                = useRef<HTMLInputElement>(null);
 
+  // Web has no local-only storage — every file goes straight to Supabase, so
+  // without a password (i.e. no encKey) there's no way to upload it without
+  // it sitting there in plaintext. Desktop is fine: unencrypted files just
+  // stay on disk and are skipped during cloud sync (see sync.ts pushDocument).
+  const needsPasswordToUpload = !isTauri && !encKey;
+
   const selectedFolderName = folders.find(f => f.id === folderId)?.name?.toLowerCase() ?? "";
   const suggestExpiration  = expirationDate === "" && scanStatus !== "scanning"
     && EXPIRATION_HINT_KEYWORDS.some(k => selectedFolderName.includes(k));
@@ -225,6 +231,7 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
 
   async function saveOneFileWeb(pf: PickedFile): Promise<Document> {
     if (!pf.file) throw new Error("No file selected.");
+    if (!encKey) throw new Error("This profile needs a password before files can be uploaded.");
     const ext = pf.name.split(".").pop()?.toLowerCase() ?? "";
     const id  = crypto.randomUUID();
     const sp  = `${userId}/${profileId}/${id}${ext ? "." + ext : ""}`;
@@ -232,8 +239,9 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
     if (plain.length > MAX_FILE_SIZE) throw new FileValidationError(`"${pf.name}" exceeds the 50 MB limit.`);
     assertFileContentMatches(plain, pf.name, ext);
 
-    // Same rule as desktop: password-protected profiles never upload plaintext.
-    const bytes = encKey ? await encryptBytes(plain, encKey) : plain;
+    // Web has no local-only storage, so unlike desktop this path always
+    // requires a password — see needsPasswordToUpload / the throw above.
+    const bytes = await encryptBytes(plain, encKey);
     const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(sp, bytes, { upsert: true });
     if (uploadErr) throw uploadErr;
 
@@ -450,11 +458,20 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                 </p>
               )}
 
+              {needsPasswordToUpload && (
+                <p className="text-[10px] text-destructive bg-destructive/10 border border-destructive/30 px-2.5 py-1.5 rounded-md">
+                  This profile has no password, so files can't be uploaded to the cloud unencrypted. Set a profile password to add files here, or add them from the desktop app instead.
+                </p>
+              )}
+
               {error && <p className="text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-sm">{error}</p>}
 
               <div className="flex gap-2 justify-end pt-1">
                 <Button variant="outline" size="sm" onClick={() => setStep("pick")} className="text-xs border-border">← Back</Button>
-                <Button size="sm" onClick={handleSave} disabled={saving} className="text-xs">
+                <Button
+                  size="sm" onClick={handleSave} disabled={saving || needsPasswordToUpload} className="text-xs"
+                  title={needsPasswordToUpload ? "Set a profile password to enable cloud uploads" : undefined}
+                >
                   {saving ? "Saving…" : `Save${pickedFiles.length > 1 ? ` ${pickedFiles.length} files` : ""}`}
                 </Button>
               </div>

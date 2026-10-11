@@ -558,6 +558,20 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
           {/* Secondary links */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1">
+              {!isTauri && (
+                <>
+                  <a
+                    href="/"
+                    title="Back to Tresor website"
+                    className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors no-underline cursor-pointer p-0"
+                  >
+                    ← Website
+                  </a>
+                  {(userId || onLogout) && (
+                    <span className="text-[10px] text-muted-foreground/40 mx-1">·</span>
+                  )}
+                </>
+              )}
               {userId && userEmail && (
                 <button
                   onClick={() => setShowAccount(true)}
