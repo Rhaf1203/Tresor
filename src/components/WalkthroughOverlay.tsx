@@ -99,7 +99,9 @@ export default function WalkthroughOverlay({ onDone, layout = "panel" }: { onDon
   const isLast  = step === steps.length - 1;
 
   const measure = useCallback(() => {
-    const el = document.querySelector<HTMLElement>(`[data-tour="${current.target}"]`);
+    // Phone and desktop can each have their own target; use the one on screen
+    const els = [...document.querySelectorAll<HTMLElement>(`[data-tour="${current.target}"]`)];
+    const el = els.find(e => e.getBoundingClientRect().width > 0) ?? els[0];
     if (!el) { setRect(null); return; }
     const r = el.getBoundingClientRect();
     setRect({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -220,7 +222,7 @@ export default function WalkthroughOverlay({ onDone, layout = "panel" }: { onDon
             onClick={finish}
             aria-label="Skip walkthrough"
             title="Skip"
-            className="text-muted-foreground hover:text-foreground bg-transparent border-none cursor-pointer p-0 flex items-center ml-1"
+            className="relative tap text-muted-foreground hover:text-foreground bg-transparent border-none cursor-pointer p-0 flex items-center ml-1"
           >
             <X size={12} />
           </button>

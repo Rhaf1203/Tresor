@@ -98,7 +98,7 @@ create policy "own activity only" on activity_log
 create index if not exists activity_log_profile_idx
   on activity_log (profile_id, timestamp desc);
 
-alter publication supabase_realtime add table activity_log;
+alter publication supabase_realtime add table profiles, documents, folders, kits, activity_log;
 
 -- ── Storage bucket ───────────────────────────────────────────
 -- 50 MB per file limit; private bucket (no public URLs)

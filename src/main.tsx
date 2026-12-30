@@ -17,7 +17,7 @@ const isTauri = "__TAURI_INTERNALS__" in window;
 function ChunkLoading() {
   return (
     <div className="bg-background flex items-center justify-center h-screen" aria-label="Loading">
-      <div className="w-6 h-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+      <div className="w-[26px] h-[26px] rounded-full border-2 border-primary border-t-transparent animate-spin" />
     </div>
   );
 }

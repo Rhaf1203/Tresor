@@ -24,7 +24,8 @@ const DICTIONARY = [
 ];
 
 describe("brute force (offline): dictionary attack on a stolen hash", () => {
-  it("does not crack a strong password with common guesses", async () => {
+  // 20 full-cost hashes: well past the 5 s default on a CI runner
+  it("does not crack a strong password with common guesses", { timeout: 60_000 }, async () => {
     const real = "Tr3sor-Vault-2026!xQ";
     const stored = await hashPassword(real);
 
@@ -35,7 +36,7 @@ describe("brute force (offline): dictionary attack on a stolen hash", () => {
     expect(await verifyPassword(real, stored)).toBe(true);
   });
 
-  it("near-miss guesses (case / off-by-one) are still rejected", async () => {
+  it("near-miss guesses (case / off-by-one) are still rejected", { timeout: 30_000 }, async () => {
     const stored = await hashPassword("CorrectHorse9");
     for (const guess of ["correcthorse9", "CorrectHorse8", "CorrectHorse9 ", "CorrectHorse"]) {
       expect(await verifyPassword(guess, stored)).toBe(false);
@@ -44,7 +45,7 @@ describe("brute force (offline): dictionary attack on a stolen hash", () => {
 });
 
 describe("brute force (offline): work factor makes guessing expensive", () => {
-  it("costs real time per guess and keeps the OWASP iteration count", async () => {
+  it("costs real time per guess and keeps the OWASP iteration count", { timeout: 60_000 }, async () => {
     const stored = await hashPassword("benchmark-target");
 
     const GUESSES = 10;

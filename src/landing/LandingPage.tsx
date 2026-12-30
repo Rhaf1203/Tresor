@@ -15,7 +15,7 @@ import { CATEGORY_COUNT } from "@/lib/categories";
 const AMBER = "#E8A020";
 const AMBER_DIM = "rgba(232,160,32,0.12)";
 const AMBER_GLOW = "rgba(232,160,32,0.08)";
-const DOWNLOAD_URL = "https://github.com/Rhaf1203/FileVault/releases/latest";
+const DOWNLOAD_URL = "https://github.com/Rhaf1203/Tresor/releases/latest";
 
 /* ── Navigation helper for SPA ───────────────────────────────────────── */
 
@@ -139,11 +139,11 @@ function AppMockup() {
         <div className="flex items-center gap-2">
           <TresorIcon size={14} className="text-[#E8A020]" />
           <span className="text-xs font-semibold tracking-wider text-[#E8A020]">Tresor</span>
-          <span className="hidden sm:inline text-[11px] text-[#82786b]">· Personal Document Vault</span>
+          <span className="hidden sm:inline text-[11px] text-[#9e9484]">· Personal Document Vault</span>
         </div>
         <div className="flex items-center gap-1">
           {([Minus, Maximize2, X] as const).map((Icon, i) => (
-            <div key={i} className="flex h-6 w-6 items-center justify-center rounded text-[#82786b]">
+            <div key={i} className="flex h-[26px] w-[26px] items-center justify-center rounded text-[#9e9484]">
               <Icon size={11} />
             </div>
           ))}
@@ -175,7 +175,7 @@ function AppMockup() {
               <span className="flex-1">All Documents</span>
               <span className="text-[10px]">9</span>
             </div>
-            <p className="px-2 pb-1 pt-2 text-[9px] font-semibold uppercase tracking-widest text-[#82786b]">Categories</p>
+            <p className="px-2 pb-1 pt-2 text-[9px] font-semibold uppercase tracking-widest text-[#9e9484]">Categories</p>
             {navRows.map(({ name, Icon, count, dot, active }) => (
               <div
                 key={name}
@@ -183,10 +183,10 @@ function AppMockup() {
                   active ? "bg-[#E8A020]/10 text-[#E8A020]" : "text-[#d5ccc0] hover:bg-[#1a1815]"
                 }`}
               >
-                <Icon size={13} className="shrink-0 text-[#82786b]" />
+                <Icon size={13} className="shrink-0 text-[#9e9484]" />
                 <span className="flex-1 truncate text-[11px]">{name}</span>
                 {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: dot }} />}
-                <span className="text-[10px] text-[#82786b]">{count}</span>
+                <span className="text-[10px] text-[#9e9484]">{count}</span>
               </div>
             ))}
           </div>
@@ -221,8 +221,8 @@ function AppMockup() {
             {/* Search & Filter Bar */}
             <div className="flex items-center gap-2">
               <div className="relative min-w-[130px] flex-1">
-                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#82786b]" />
-                <div className="h-8 rounded-lg border border-[#2a2520] bg-[#1a1815] pl-8 pr-2 flex items-center text-[11px] text-[#82786b] truncate">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9e9484]" />
+                <div className="h-8 rounded-lg border border-[#2a2520] bg-[#1a1815] pl-8 pr-2 flex items-center text-[11px] text-[#9e9484] truncate">
                   Search name, tag, or document…
                 </div>
               </div>
@@ -231,7 +231,7 @@ function AppMockup() {
                   <div key={label} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#2a2520] px-2.5 text-[11px] text-[#9e9484]">
                     <span className="h-1.5 w-1.5 rounded-full" style={{ background: c }} />
                     <span>{label}</span>
-                    <span className="text-[#82786b]">{n}</span>
+                    <span className="text-[#9e9484]">{n}</span>
                   </div>
                 ))}
               </div>
@@ -261,7 +261,7 @@ function AppMockup() {
                 <p className="line-clamp-2 text-xs font-medium text-[#f0ebe0] leading-snug">{name}</p>
                 <div className="flex items-center justify-between gap-1 text-[10px]">
                   <span className="rounded border border-[#2a2520] px-1.5 py-0.5 text-[9px] text-[#9e9484]">{type}</span>
-                  <span className="truncate text-[#82786b]">{cat}</span>
+                  <span className="truncate text-[#9e9484]">{cat}</span>
                 </div>
               </div>
             ))}
@@ -537,12 +537,12 @@ function CategoriesSection() {
               className="group flex cursor-default flex-col items-center gap-2 rounded-[8px] border border-[#1e1c18] bg-[#141210] px-3 py-4 transition-all duration-200 hover:-translate-y-1 hover:border-[rgba(232,160,32,0.4)] hover:shadow-[0_8px_20px_-4px_rgba(232,160,32,0.14)]"
             >
               <c.icon
-                className="h-5 w-5 text-[#82786b] transition-all duration-200 group-hover:scale-110 group-hover:text-[#E8A020]"
+                className="h-5 w-5 text-[#9e9484] transition-all duration-200 group-hover:scale-110 group-hover:text-[#E8A020]"
                 strokeWidth={1.5}
                 aria-hidden="true"
               />
               <span className="text-xs font-medium text-[#d5ccc0] transition-colors group-hover:text-[#f0ebe0]">{c.label}</span>
-              <span className="text-[10px] text-[#71685b] transition-colors group-hover:text-[#a89f91] truncate max-w-full text-center">
+              <span className="text-[10px] text-[#9e9484] transition-colors group-hover:text-[#a89f91] truncate max-w-full text-center">
                 {c.example.split(",")[0]}
               </span>
             </div>
@@ -715,7 +715,7 @@ function FooterSection() {
             </div>
           ))}
         </div>
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-[#1e1c18] pt-8 text-sm text-[#82786b] sm:flex-row">
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-[#1e1c18] pt-8 text-sm text-[#9e9484] sm:flex-row">
           <span>© {new Date().getFullYear()} Tresor. All rights reserved.</span>
           <span>Your personal document treasury.</span>
         </div>

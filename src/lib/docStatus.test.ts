@@ -23,6 +23,21 @@ describe("docStatus", () => {
     expect(docStatus(new Date(NOW + 30 * DAY).toISOString(), NOW)).toBe("warning");
   });
 
+  it("keeps a document valid through its expiration day, in local time", () => {
+    const tz = process.env.TZ;
+    try {
+      for (const zone of ["Asia/Manila", "America/Los_Angeles", "UTC"]) {
+        process.env.TZ = zone;
+        const at = (day: number, hour: number) => new Date(2026, 5, day, hour).getTime();
+        expect(docStatus("2026-06-12", at(12, 0))).toBe("warning");
+        expect(docStatus("2026-06-12", at(12, 23))).toBe("warning");
+        expect(docStatus("2026-06-12", at(13, 0))).toBe("archive");
+      }
+    } finally {
+      if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+    }
+  });
+
   it("is active beyond the warning window", () => {
     expect(docStatus(new Date(NOW + 31 * DAY).toISOString(), NOW)).toBe("active");
   });

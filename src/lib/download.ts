@@ -14,7 +14,7 @@ export const MIME_MAP: Record<string, string> = {
   txt:  "text/plain",
 };
 
-function triggerBrowserSave(bytes: Uint8Array, fileName: string, mimeType: string): void {
+export function triggerBrowserSave(bytes: Uint8Array, fileName: string, mimeType: string): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
   const a = document.createElement("a");
   a.href = url;
@@ -23,6 +23,23 @@ function triggerBrowserSave(bytes: Uint8Array, fileName: string, mimeType: strin
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/** The file exactly as stored in the cloud — still encrypted if it was uploaded that way. */
+export async function fetchStoredFile(doc: Document): Promise<Uint8Array> {
+  if (!doc.storagePath) throw new Error("no-storage-path");
+  const { data: blob, error } = await supabase.storage
+    .from("tresor-files").download(doc.storagePath);
+  if (error || !blob) throw new Error("fetch-failed");
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** The readable contents of a cloud document. */
+export async function fetchDocumentWeb(doc: Document, encKey: string | null): Promise<Uint8Array> {
+  if (!doc.storagePath) throw new Error("no-storage-path");
+  if (doc.encrypted && !encKey) throw new Error("needs-password");
+  const bytes = await fetchStoredFile(doc);
+  return doc.encrypted && encKey ? decryptBytes(bytes, encKey) : bytes;
 }
 
 /**
@@ -34,15 +51,6 @@ export async function downloadFileWeb(
   encKey: string | null,
   triggerSave: (bytes: Uint8Array, name: string, mimeType: string) => void = triggerBrowserSave,
 ): Promise<void> {
-  if (!doc.storagePath) throw new Error("no-storage-path");
-  if (doc.encrypted && !encKey) throw new Error("needs-password");
-
-  const { data: blob, error } = await supabase.storage
-    .from("tresor-files").download(doc.storagePath);
-  if (error || !blob) throw new Error("fetch-failed");
-
-  let bytes = new Uint8Array(await blob.arrayBuffer());
-  if (doc.encrypted && encKey) bytes = await decryptBytes(bytes, encKey);
-
+  const bytes = await fetchDocumentWeb(doc, encKey);
   triggerSave(bytes, doc.originalName, MIME_MAP[doc.fileType.toLowerCase()] ?? "application/octet-stream");
 }

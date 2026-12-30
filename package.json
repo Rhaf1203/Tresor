@@ -13,7 +13,6 @@
     "test:watch": "vitest",
     "test:security": "vitest run src/security",
     "smoke": "tsc --noEmit && vitest run src/security/smoke.test.ts",
-    "pentest:rls": "node scripts/security/rls-pentest.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

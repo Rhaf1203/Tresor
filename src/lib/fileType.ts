@@ -16,12 +16,11 @@ const SIGNATURES: Record<string, number[][]> = {
   xlsx: ZIP,
   doc:  OLE,
   xls:  OLE,
-  // txt has no signature — any content is a valid text file
 };
 
 export function matchesFileType(bytes: Uint8Array, ext: string): boolean {
-  const signatures = SIGNATURES[ext.toLowerCase()];
-  if (!signatures) return true;
+  if (ext.toLowerCase() === "txt") return true; // plain text has no signature
+  const signatures = SIGNATURES[ext.toLowerCase()] ?? [];
   return signatures.some(sig =>
     sig.length <= bytes.length && sig.every((b, i) => bytes[i] === b),
   );

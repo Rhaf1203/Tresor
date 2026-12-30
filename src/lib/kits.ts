@@ -19,6 +19,10 @@ export function saveKits(kits: Kit[], pid: string): void {
   localStorage.setItem(kitsKey(pid), JSON.stringify(kits));
 }
 
+export function clearKits(pid: string): void {
+  localStorage.removeItem(kitsKey(pid));
+}
+
 export function addKit(kit: Kit, pid: string): Kit[] {
   const kits = [...loadKits(pid), kit];
   saveKits(kits, pid);

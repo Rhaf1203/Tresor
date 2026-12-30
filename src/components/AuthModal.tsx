@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabase";
 import { friendlyAuthError } from "../lib/authErrors";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { invoke } from "@tauri-apps/api/core";
+import { closeWindow, minimizeWindow } from "../lib/windowControls";
 import { isTauri } from "../lib/env";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,15 +45,13 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
     win.setSize(new LogicalSize(360, MODE_HEIGHT[mode])).then(() => win.center().catch(() => {})).catch(() => {});
   }, [mode]);
 
-  useEffect(() => {
-    setError(""); setSuccess("");
-    setPassword(""); setConfirmPw("");
-  }, [mode]);
-
-  async function minimize() { try { await getCurrentWindow().minimize(); } catch { /* ignore */ } }
-  async function close()    { try { await invoke("quit_app");             } catch { /* ignore */ } }
-
   function clear() { setError(""); setSuccess(""); }
+
+  function switchMode(next: Mode) {
+    clear();
+    setPassword(""); setConfirmPw("");
+    setMode(next);
+  }
 
   async function handleLogin() {
     clear();
@@ -83,8 +81,8 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
         // Auto-confirmed (email confirm disabled)
         if (data.user) onAuth(data.user);
       } else {
+        switchMode("login");
         setSuccess("Check your email for a confirmation link, then log in.");
-        setMode("login");
       }
     } catch {
       setError("Could not connect. Check your internet connection and try again.");
@@ -149,8 +147,8 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
             <span className="text-xs font-semibold text-primary tracking-wider">Tresor</span>
           </div>
           <div className="flex gap-0.5" style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
-            <TitleBtn onClick={minimize} label="Minimize"><Minus size={10} /></TitleBtn>
-            <TitleBtn onClick={close} isClose label="Close"><X size={10} /></TitleBtn>
+            <TitleBtn onClick={minimizeWindow} label="Minimize"><Minus size={10} /></TitleBtn>
+            <TitleBtn onClick={closeWindow} isClose label="Close"><X size={10} /></TitleBtn>
           </div>
         </div>
       )}
@@ -180,7 +178,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
             {(["login", "signup"] as Mode[]).map(t => (
               <button
                 key={t}
-                onClick={() => setMode(t)}
+                onClick={() => switchMode(t)}
                 className={cn(
                   "flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer border-none",
                   mode === t
@@ -197,8 +195,8 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
         {/* Fields */}
         <div className="flex flex-col gap-3">
           {mode !== "recovery" && (
-            <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-muted-foreground">Email</label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">Email</span>
               <Input
                 type="email"
                 value={email}
@@ -208,20 +206,20 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
                 placeholder="you@example.com"
                 className="h-9 bg-secondary border-border"
               />
-            </div>
+            </label>
           )}
 
           {mode !== "forgot" && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-medium text-muted-foreground">
+                <label htmlFor="auth-pw" className="text-[11px] font-medium text-muted-foreground">
                   {mode === "recovery" ? "New Password" : "Password"}
                 </label>
                 {mode === "login" && (
                   <button
                     type="button"
-                    onClick={() => setMode("forgot")}
-                    className="text-[11px] text-primary hover:underline bg-transparent border-none cursor-pointer p-0"
+                    onClick={() => switchMode("forgot")}
+                    className="relative tap text-[11px] text-primary hover:underline bg-transparent border-none cursor-pointer p-0"
                   >
                     Forgot password?
                   </button>
@@ -229,6 +227,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
               </div>
               <div className="relative">
                 <Input
+                  id="auth-pw"
                   type={showPw ? "text" : "password"}
                   value={password}
                   autoFocus={mode === "recovery"}
@@ -241,7 +240,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
                   type="button"
                   onClick={() => setShowPw(v => !v)}
                   aria-label={showPw ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="tap absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
                   {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
@@ -250,8 +249,8 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
           )}
 
           {(mode === "signup" || mode === "recovery") && (
-            <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-muted-foreground">Confirm Password</label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">Confirm Password</span>
               <Input
                 type={showPw ? "text" : "password"}
                 value={confirmPw}
@@ -260,7 +259,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
                 placeholder="••••••••"
                 className="h-9 bg-secondary border-border"
               />
-            </div>
+            </label>
           )}
 
           {error && (
@@ -269,7 +268,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
             </p>
           )}
           {success && (
-            <p className="text-xs text-green-600 dark:text-green-400 bg-green-500/10 border border-green-500/20 px-3 py-2 rounded-md">
+            <p className="text-xs text-green-800 dark:text-green-400 bg-green-500/10 border border-green-500/20 px-3 py-2 rounded-md">
               {success}
             </p>
           )}
@@ -293,7 +292,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
         {mode === "forgot" && (
           <button
             type="button"
-            onClick={() => setMode("login")}
+            onClick={() => switchMode("login")}
             className="text-xs text-muted-foreground hover:text-foreground text-center bg-transparent border-none cursor-pointer p-0"
           >
             ← Back to log in
@@ -311,8 +310,8 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
 
   if (!isTauri) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        {inner}
+      <div className="h-dvh flex overflow-y-auto bg-background p-4">
+        <div className="m-auto w-full max-w-sm">{inner}</div>
       </div>
     );
   }

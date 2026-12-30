@@ -42,6 +42,11 @@ describe("matchesFileType", () => {
     expect(matchesFileType(new Uint8Array(0), "png")).toBe(false);
   });
 
+  it("rejects file types the vault doesn't support", () => {
+    expect(matchesFileType(EXE, "exe")).toBe(false);
+    expect(matchesFileType(PDF, "")).toBe(false);
+  });
+
   it("is case-insensitive about the extension", () => {
     expect(matchesFileType(PDF, "PDF")).toBe(true);
   });

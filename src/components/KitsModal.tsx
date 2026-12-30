@@ -4,8 +4,7 @@ import { addKit, updateKit, deleteKit } from "../lib/kits";
 import { enqueueSync } from "../lib/syncQueue";
 import { canMerge, mergeDocumentsToPdf } from "../lib/mergePdf";
 import { appendLog } from "../lib/log";
-import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile } from "@tauri-apps/plugin-fs";
+import { PDF_FILE, saveFile } from "../lib/saveFile";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -62,7 +61,10 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
     const docIds = kit.docIds.includes(docId)
       ? kit.docIds.filter((d) => d !== docId)
       : [...kit.docIds, docId];
-    const updated = { ...kit, docIds };
+    saveKitChange({ ...kit, docIds });
+  }
+
+  function saveKitChange(updated: Kit) {
     onKitsChange(updateKit(updated, profileId));
     enqueueSync({ kind: "pushKit", kit: updated, profileId, userId });
   }
@@ -79,12 +81,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
     setExporting(kit.id); setExportError("");
     try {
       const bytes = await mergeDocumentsToPdf(docs, encKey);
-      const dest = await save({
-        defaultPath: `${kit.name}.pdf`,
-        filters: [{ name: "PDF", extensions: ["pdf"] }],
-      });
-      if (!dest) return;
-      await writeFile(dest, bytes);
+      if (!(await saveFile(bytes, `${kit.name}.pdf`, PDF_FILE))) return;
       appendLog(profileId, "exported", kit.name);
     } catch {
       setExportError("Export failed. Make sure all selected files are still accessible.");
@@ -98,8 +95,8 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
   return (
   <>
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="w-[400px] max-w-[400px] p-0 gap-0 bg-card border-border flex flex-col max-h-[88vh]">
-        <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
+      <DialogContent className="w-[400px] max-w-[calc(100vw-1rem)] p-0 gap-0 bg-card border-border flex flex-col max-h-[88dvh]">
+        <DialogHeader className="pl-4 pr-12 py-3 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
             <Package size={14} className="text-primary shrink-0" />
             <DialogTitle className="text-sm font-medium text-foreground">Document Kits</DialogTitle>
@@ -109,7 +106,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
         <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
           {kits.length === 0 && !creating && (
             <div className="flex flex-col items-center gap-2 py-8 text-center">
-              <Package size={28} className="text-muted-foreground/30" />
+              <Package size={28} className="text-muted-foreground" />
               <p className="text-xs text-muted-foreground">No kits yet. Create a kit to group documents together.</p>
             </div>
           )}
@@ -129,7 +126,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                       className="h-7 text-xs bg-background border-border flex-1"
                       onBlur={(e) => {
                         const name = e.target.value.trim();
-                        if (name && name !== kit.name) onKitsChange(updateKit({ ...kit, name }, profileId));
+                        if (name && name !== kit.name) saveKitChange({ ...kit, name });
                         setEditingKitId(null);
                       }}
                       onKeyDown={(e) => {
@@ -156,7 +153,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                     disabled={!!exporting}
                     title={exporting ? "Exporting…" : "Export to PDF"}
                     aria-label={exporting === kit.id ? "Exporting…" : `Export ${kit.name} to PDF`}
-                    className="w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer border-none bg-transparent disabled:opacity-40"
+                    className="w-[26px] h-[26px] flex items-center justify-center rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer border-none bg-transparent disabled:opacity-40"
                   >
                     {exporting === kit.id ? <span className="text-[9px]">…</span> : <FileDown size={13} />}
                   </button>
@@ -164,7 +161,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                     onClick={() => handleDelete(kit.id)}
                     title="Delete kit"
                     aria-label={`Delete kit ${kit.name}`}
-                    className="w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer border-none bg-transparent"
+                    className="w-[26px] h-[26px] flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer border-none bg-transparent"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -172,7 +169,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                     onClick={() => setExpandedId(isOpen ? null : kit.id)}
                     aria-label={isOpen ? `Collapse ${kit.name}` : `Expand ${kit.name}`}
                     aria-expanded={isOpen}
-                    className="w-6 h-6 flex items-center justify-center rounded text-muted-foreground hover:bg-secondary transition-colors cursor-pointer border-none bg-transparent"
+                    className="w-[26px] h-[26px] flex items-center justify-center rounded text-muted-foreground hover:bg-secondary transition-colors cursor-pointer border-none bg-transparent"
                   >
                     <ChevronDown size={13} className={cn("transition-transform", isOpen && "rotate-180")} />
                   </button>
@@ -255,7 +252,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
           {exportError && (
             <div className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-md">
               <span className="flex-1">{exportError}</span>
-              <button onClick={() => setExportError("")} aria-label="Dismiss error" className="shrink-0 text-destructive/60 hover:text-destructive bg-transparent border-none cursor-pointer p-0 flex items-center mt-px">
+              <button onClick={() => setExportError("")} aria-label="Dismiss error" className="relative tap shrink-0 text-destructive hover:text-destructive bg-transparent border-none cursor-pointer p-0 flex items-center mt-px">
                 <X size={11} />
               </button>
             </div>

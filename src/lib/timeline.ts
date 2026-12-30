@@ -1,5 +1,5 @@
 import { EXPIRY_WARNING_DAYS } from "./expiry";
-import { daysUntilExact } from "./dates";
+import { daysUntil } from "./dates";
 
 // Expiry buckets for the timeline layout — the vault sorted by urgency
 // instead of by category. "soon" matches the warning window used everywhere
@@ -21,7 +21,7 @@ const UPCOMING_DAYS = 90;
 
 export function expiryBucket(expirationDate: string | undefined, nowMs: number = Date.now()): ExpiryBucket {
   if (!expirationDate) return "none";
-  const days = daysUntilExact(expirationDate, new Date(nowMs));
+  const days = daysUntil(expirationDate, new Date(nowMs));
   if (Number.isNaN(days)) return "none";
   if (days < 0) return "expired";
   if (days <= EXPIRY_WARNING_DAYS) return "soon";

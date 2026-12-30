@@ -3,6 +3,7 @@ import { Document, Folder } from "../types";
 import { isTauri } from "../lib/env";
 import { supabase } from "../lib/supabase";
 import { downloadFileWeb } from "../lib/download";
+import { discardPreview, freeDownloadPath } from "../lib/desktopFiles";
 import { updateDocument } from "../storage";
 import { appendLog } from "../lib/log";
 import { daysUntil, formatMediumDate, formatLongDate, formatDateTime } from "../lib/dates";
@@ -25,6 +26,8 @@ interface Props {
   folders: Folder[];
   profileId: string;
   encKey: string | null;
+  /** Open straight into the edit form. */
+  startEditing?: boolean;
   onClose: () => void;
   onUpdate: (doc: Document) => void;
   onDelete: (id: string) => void;
@@ -38,9 +41,9 @@ const TYPE_LABELS: Record<string, string> = {
 function expiryInfo(dateStr?: string): { label: string; cls: string } | null {
   if (!dateStr) return null;
   const days = daysUntil(dateStr);
-  if (days < 0) return { label: `Expired ${Math.abs(days)} day${Math.abs(days) !== 1 ? "s" : ""} ago`, cls: "text-red-500 bg-red-500/10 border-red-500/30" };
-  if (days === 0) return { label: "Expires today!", cls: "text-red-500 bg-red-500/10 border-red-500/30" };
-  if (days <= 30) return { label: `Expires in ${days} day${days !== 1 ? "s" : ""}`, cls: "text-yellow-500 bg-yellow-500/10 border-yellow-500/30" };
+  if (days < 0) return { label: `Expired ${Math.abs(days)} day${Math.abs(days) !== 1 ? "s" : ""} ago`, cls: "text-red-800 dark:text-red-400 bg-red-500/10 border-red-500/30" };
+  if (days === 0) return { label: "Expires today!", cls: "text-red-800 dark:text-red-400 bg-red-500/10 border-red-500/30" };
+  if (days <= 30) return { label: `Expires in ${days} day${days !== 1 ? "s" : ""}`, cls: "text-yellow-800 dark:text-yellow-400 bg-yellow-500/10 border-yellow-500/30" };
   return { label: `Expires ${formatMediumDate(dateStr)}`, cls: "text-muted-foreground bg-secondary border-border" };
 }
 
@@ -53,8 +56,8 @@ function InfoRow({ label, value, valueClass }: { label: string; value: string; v
   );
 }
 
-export default function DocumentDetailModal({ doc, folders, profileId, encKey, onClose, onUpdate, onDelete }: Props) {
-  const [editing, setEditing]   = useState(false);
+export default function DocumentDetailModal({ doc, folders, profileId, encKey, startEditing = false, onClose, onUpdate, onDelete }: Props) {
+  const [editing, setEditing]   = useState(startEditing);
   const [name, setName]         = useState(doc.name);
   const [folderId, setFolderId] = useState(doc.folderId);
   const [tags, setTags]         = useState(doc.tags.join(", "));
@@ -74,8 +77,16 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
   const isImage    = ["jpg", "jpeg", "png"].includes(doc.fileType.toLowerCase());
   const expiry    = expiryInfo(doc.expirationDate);
 
+  /** Encrypted bytes are useless elsewhere — never hand them to another app. */
+  function blockedByPassword(): boolean {
+    if (!doc.encrypted || encKey) return false;
+    setOpenError("This file is encrypted with a password this profile no longer has. Set that same password again to open it.");
+    return true;
+  }
+
   async function handleOpen() {
     setOpenError("");
+    if (blockedByPassword()) return;
     setOpening(true);
     try {
       if (isTauri) {
@@ -100,9 +111,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
             srcPath: doc.filePath, keyHex: encKey, fileName: doc.originalName,
           });
           await openPath(tmpPath);
-          setTimeout(async () => {
-            try { await invoke("delete_file", { path: tmpPath }); } catch { /* ignore */ }
-          }, 60_000);
+          setTimeout(() => { void discardPreview(tmpPath); }, 60_000);
         } else {
           await openPath(doc.filePath);
         }
@@ -112,10 +121,6 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
         // so the old "open in new tab" path silently failed there.
         if (!doc.storagePath) {
           setOpenError("This file hasn't synced to cloud yet. Open it from the desktop app.");
-          return;
-        }
-        if (doc.encrypted && !encKey) {
-          setOpenError("Enter your profile password to open encrypted files.");
           return;
         }
         if (["pdf", "jpg", "jpeg", "png"].includes(doc.fileType.toLowerCase())) {
@@ -144,10 +149,10 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
 
   async function handleDownload() {
     setOpenError("");
+    if (blockedByPassword()) return;
     setDownloading(true);
     try {
       if (isTauri) {
-        const { downloadDir, join } = await import("@tauri-apps/api/path");
         const { copyFile, writeFile, exists } = await import("@tauri-apps/plugin-fs");
         const { invoke } = await import("@tauri-apps/api/core");
 
@@ -163,17 +168,13 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
           }
         }
 
-        const dlDir  = await downloadDir();
-        const dest   = await join(dlDir, doc.originalName);
+        const dest = await freeDownloadPath(doc.originalName);
 
         if (doc.encrypted && encKey) {
           const tmpPath = await invoke<string>("decrypt_to_temp", {
             srcPath: doc.filePath, keyHex: encKey, fileName: doc.originalName,
           });
-          await copyFile(tmpPath, dest);
-          setTimeout(async () => {
-            try { await invoke("delete_file", { path: tmpPath }); } catch { /* ignore */ }
-          }, 5_000);
+          try { await copyFile(tmpPath, dest); } finally { void discardPreview(tmpPath); }
         } else {
           await copyFile(doc.filePath, dest);
         }
@@ -183,7 +184,6 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
         } catch (err) {
           const msg = err instanceof Error ? err.message : "";
           if (msg === "no-storage-path") setOpenError("This file hasn't synced to cloud yet. Download it from the desktop app.");
-          else if (msg === "needs-password") setOpenError("Enter your profile password to download encrypted files.");
           else setOpenError("Could not download the file. Check your connection and try again.");
           return;
         }
@@ -222,14 +222,14 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
   return (
     <>
       <Dialog open onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="w-[380px] max-w-[380px] p-0 gap-0 bg-card border-border flex flex-col max-h-[88vh]">
-          <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
+        <DialogContent className="w-[380px] max-w-[calc(100vw-1rem)] p-0 gap-0 bg-card border-border flex flex-col max-h-[88dvh]">
+          <DialogHeader className="pl-4 pr-12 py-3 border-b border-border shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Badge variant="outline" className="text-[10px] text-primary border-primary/30 bg-primary/10 shrink-0 px-1.5 py-0.5 rounded-md">
                 {typeLabel}
               </Badge>
               {doc.encrypted && (
-                <Badge variant="outline" className="text-[9px] text-primary/70 border-primary/20 bg-primary/5 shrink-0 px-1.5 py-0.5 rounded-md">
+                <Badge variant="outline" className="text-[9px] text-primary border-primary/20 bg-primary/5 shrink-0 px-1.5 py-0.5 rounded-md">
                   🔒
                 </Badge>
               )}
@@ -252,7 +252,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
                     label: "Folder",
                     node: (
                       <Select value={folderId} onValueChange={setFolderId}>
-                        <SelectTrigger className="h-8 text-xs bg-secondary border-border">
+                        <SelectTrigger aria-label="Folder" className="h-8 text-xs bg-secondary border-border">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="bg-card border-border">
@@ -285,10 +285,10 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
                       rows={4} className="text-xs bg-secondary border-border resize-none" />,
                   },
                 ].map(({ label, node }) => (
-                  <div key={label} className="flex flex-col gap-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">{label}</label>
+                  <label key={label} className="flex flex-col gap-1">
+                    <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
                     {node}
-                  </div>
+                  </label>
                 ))}
               </div>
             ) : (
@@ -311,9 +311,9 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
                         onClick={handleCopyDocNumber}
                         title="Copy to clipboard"
                         aria-label="Copy document number to clipboard"
-                        className="shrink-0 w-6 h-6 flex items-center justify-center rounded border border-border/60 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors bg-transparent cursor-pointer"
+                        className="shrink-0 w-[26px] h-[26px] flex items-center justify-center rounded border border-border/60 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors bg-transparent cursor-pointer"
                       >
-                        {copied ? <Check size={11} className="text-green-500" /> : <Copy size={11} />}
+                        {copied ? <Check size={11} className="text-green-800 dark:text-green-400" /> : <Copy size={11} />}
                       </button>
                     </div>
                   </div>
@@ -351,7 +351,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
                 {openError && (
                   <div className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-md">
                     <span className="flex-1">{openError}</span>
-                    <button onClick={() => setOpenError("")} aria-label="Dismiss error" className="shrink-0 text-destructive/60 hover:text-destructive bg-transparent border-none cursor-pointer p-0 flex items-center mt-px">
+                    <button onClick={() => setOpenError("")} aria-label="Dismiss error" className="relative tap shrink-0 text-destructive hover:text-destructive bg-transparent border-none cursor-pointer p-0 flex items-center mt-px">
                       <X size={11} />
                     </button>
                   </div>
@@ -396,7 +396,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
                   aria-label="Download to device"
                 >
                   {downloaded
-                    ? <Check size={13} className="text-green-500" />
+                    ? <Check size={13} className="text-green-800 dark:text-green-400" />
                     : <Download size={13} className={downloading ? "animate-pulse" : ""} />
                   }
                 </Button>
@@ -420,7 +420,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, o
       {showDeleteConfirm && (
         <ConfirmModal
           title="Delete Document"
-          body={`Delete "${doc.name}"? This cannot be undone.`}
+          body={`Delete "${doc.name}"? You can undo for a few seconds.`}
           onConfirm={() => { onDelete(doc.id); onClose(); }}
           onCancel={() => setShowDeleteConfirm(false)}
         />

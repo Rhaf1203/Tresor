@@ -3,6 +3,7 @@ import {
   pushProfile, removeProfile, pushDocument, pushDocumentMeta, removeDocument,
   pushFolder, removeFolder, pushKit, removeKit, pushLogEntry, clearLogCloud,
 } from "./sync";
+import type { CloudData } from "./sync";
 
 // ── Offline-safe sync queue ───────────────────────────────────────────────
 // Cloud pushes used to be fire-and-forget; a network drop or RLS error meant
@@ -58,8 +59,8 @@ function entityId(op: SyncOp): string {
 }
 
 function opId(op: SyncOp): string {
-  // pushDocument and pushDocumentMeta share an id: a metadata update following
-  // a full push collapses into whichever is queued, keeping one op per doc.
+  // pushDocument and pushDocumentMeta share an id, keeping one op per doc
+  // (see mergeOps for which kind wins).
   const kind = op.kind === "pushDocumentMeta" ? "pushDocument" : op.kind;
   return `${kind}:${entityId(op)}`;
 }
@@ -94,6 +95,55 @@ export function pendingLogIds(): Set<string> {
   return ids;
 }
 
+function upsertById<T extends { id: string }>(list: T[] = [], item: T): T[] {
+  return list.some(x => x.id === item.id) ? list.map(x => (x.id === item.id ? item : x)) : [...list, item];
+}
+
+const withoutId = <T extends { id: string }>(list: T[] = [], id: string) => list.filter(x => x.id !== id);
+
+/** Re-applies unsynced local changes on top of a cloud copy. */
+export function applyOps(cloud: CloudData, ops: SyncOp[]): CloudData {
+  const data = { ...cloud, documents: { ...cloud.documents }, folders: { ...cloud.folders }, kits: { ...cloud.kits } };
+  for (const op of ops) {
+    switch (op.kind) {
+      case "pushProfile":   data.profiles = upsertById(data.profiles, op.profile); break;
+      case "removeProfile": data.profiles = withoutId(data.profiles, op.profileId); break;
+      case "pushDocument":
+      case "pushDocumentMeta": {
+        // The upload path is only known to the cloud until the next pull
+        const known = data.documents[op.profileId]?.find(d => d.id === op.doc.id);
+        const doc = { ...op.doc, storagePath: op.doc.storagePath ?? known?.storagePath };
+        data.documents[op.profileId] = upsertById(data.documents[op.profileId], doc);
+        break;
+      }
+      case "removeDocument": data.documents[op.profileId] = withoutId(data.documents[op.profileId], op.docId); break;
+      case "pushFolder":     data.folders[op.profileId] = upsertById(data.folders[op.profileId], op.folder); break;
+      case "removeFolder":
+        data.folders[op.profileId] = withoutId(data.folders[op.profileId], op.folderId);
+        data.documents[op.profileId] = (data.documents[op.profileId] ?? []).filter(d => d.folderId !== op.folderId);
+        break;
+      case "pushKit":   data.kits[op.profileId] = upsertById(data.kits[op.profileId], op.kit); break;
+      case "removeKit":
+        for (const pid of Object.keys(data.kits)) data.kits[pid] = withoutId(data.kits[pid], op.kitId);
+        break;
+    }
+  }
+  return data;
+}
+
+/**
+ * Fetches from the cloud without losing changes that haven't been uploaded:
+ * ops queued before or during the fetch may be missing from its result.
+ */
+export async function pullKeepingUnsynced(pull: () => Promise<Partial<CloudData>>): Promise<CloudData> {
+  const before = queue.map(q => q.op);
+  const cloud = await pull();
+  return applyOps(
+    { profiles: [], documents: {}, folders: {}, kits: {}, ...cloud },
+    [...before, ...queue.map(q => q.op)],
+  );
+}
+
 /** Subscribe to queue state; fires immediately with the current state. */
 export function subscribeSync(cb: (s: SyncQueueState) => void): () => void {
   listeners.add(cb);
@@ -101,11 +151,18 @@ export function subscribeSync(cb: (s: SyncQueueState) => void): () => void {
   return () => { listeners.delete(cb); };
 }
 
-/** Queue a cloud mutation. Replaces any queued op for the same entity. */
+/** A metadata edit must not replace a queued full push, or the file never uploads. */
+function mergeOps(queued: SyncOp, next: SyncOp): SyncOp {
+  return queued.kind === "pushDocument" && next.kind === "pushDocumentMeta"
+    ? { ...next, kind: "pushDocument" }
+    : next;
+}
+
+/** Queue a cloud mutation. Supersedes any queued op for the same entity. */
 export function enqueueSync(op: SyncOp): void {
   const id = opId(op);
   const existing = queue.findIndex(q => q.id === id);
-  if (existing >= 0) queue[existing] = { id, attempts: 0, op };
+  if (existing >= 0) queue[existing] = { id, attempts: 0, op: mergeOps(queue[existing].op, op) };
   else queue.push({ id, attempts: 0, op });
   persist();
   emit();
@@ -138,13 +195,15 @@ export async function processQueue(): Promise<void> {
     const item = queue[0];
     try {
       await execute(item.op);
-      queue.shift();
+      // By identity: the entry may have been superseded by a newer edit while
+      // this one was in flight, and that edit still has to be sent.
+      queue = queue.filter(q => q !== item);
       persist();
       consecutiveFailures = 0;
       emit();
     } catch {
       item.attempts += 1;
-      if (item.attempts % ROTATE_AFTER === 0 && queue.length > 1) {
+      if (item.attempts % ROTATE_AFTER === 0 && queue.length > 1 && queue[0] === item) {
         queue.push(queue.shift()!);
       }
       persist();
@@ -181,6 +240,15 @@ export function startSyncQueue(userId: string): void {
     });
   }
   void processQueue();
+}
+
+/** Drop everything still queued — the user signed out. */
+export function clearSyncQueue(): void {
+  if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  queue = [];
+  consecutiveFailures = 0;
+  persist();
+  emit();
 }
 
 /** Test-only: reset module state between test cases. */

@@ -15,7 +15,7 @@ export function ThemeSwatch({ t, active, onPick }: { t: Theme; active: boolean; 
           onClick={() => onPick(t)}
           aria-pressed={active} aria-label={`Theme: ${THEMES[t].label}`}
           className={cn(
-            "w-7 h-7 touch:w-9 touch:h-9 rounded-full border-2 cursor-pointer p-0 transition-transform",
+            "w-7 h-7 touch:w-[44px] touch:h-[44px] rounded-full border-2 cursor-pointer p-0 transition-transform",
             active ? "border-primary scale-110" : "border-border/70 hover:scale-105",
           )}
           style={{ background: `linear-gradient(135deg, ${THEMES[t].preview[0]} 50%, ${THEMES[t].preview[1]} 50%)` }}
@@ -60,7 +60,7 @@ export function ThemePicker({ theme, onThemeChange }: { theme: Theme; onThemeCha
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => setOpen(o => !o)}
             aria-label={`Theme: ${THEMES[theme].label}`} aria-expanded={open}
-            className="h-6 w-6 touch:h-8 touch:w-8 text-foreground/40 hover:text-primary hover:bg-white/5">
+            className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5">
             <Palette size={14} />
           </Button>
         </TooltipTrigger>
@@ -69,10 +69,10 @@ export function ThemePicker({ theme, onThemeChange }: { theme: Theme; onThemeCha
 
       {open && (
         <div className="absolute right-0 top-7 w-[180px] bg-popover border border-border rounded-xl shadow-xl shadow-black/20 p-1.5 flex flex-col gap-0 z-50">
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Light</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Light</p>
           {LIGHT_THEMES.map(renderRow)}
           <div className="my-1 h-px bg-border/60 mx-2" />
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pt-0.5 pb-1 select-none">Dark</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pt-0.5 pb-1 select-none">Dark</p>
           {DARK_THEMES.map(renderRow)}
         </div>
       )}

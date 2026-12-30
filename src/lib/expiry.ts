@@ -1,6 +1,6 @@
 import { loadProfiles, loadDocuments } from "../storage";
 import { isTauri } from "./env";
-import { daysUntilExact } from "./dates";
+import { daysUntil } from "./dates";
 
 // ── Expiry digest notifications ───────────────────────────────────────────
 // The in-app warnings only help if the vault is open. The desktop app lives
@@ -22,7 +22,7 @@ export function buildExpiryDigest(now: Date = new Date()): ExpiryDigest {
   for (const profile of loadProfiles()) {
     for (const doc of loadDocuments(profile.id)) {
       if (!doc.expirationDate) continue;
-      const days = daysUntilExact(doc.expirationDate, now);
+      const days = daysUntil(doc.expirationDate, now);
       if (Number.isNaN(days)) continue;
       const label = `${doc.name} (${profile.name})`;
       if (days < 0) expired.push(label);

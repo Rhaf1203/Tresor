@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { Folder } from "../types";
+import type { Document, Folder, Profile } from "../types";
 
 // All sync functions are mocked — the queue's job is ordering, persistence,
 // and retry, not talking to Supabase.
@@ -16,7 +16,7 @@ vi.mock("./sync", () => ({
 }));
 
 import {
-  enqueueSync, startSyncQueue, getSyncState, subscribeSync,
+  enqueueSync, pullKeepingUnsynced, startSyncQueue, getSyncState, subscribeSync,
   _resetSyncQueueForTests,
 } from "./syncQueue";
 import * as sync from "./sync";
@@ -84,7 +84,7 @@ describe("enqueueSync", () => {
     expect(sync.pushFolder).toHaveBeenCalledTimes(2);
   });
 
-  it("collapses pushDocumentMeta into a queued pushDocument for the same doc", async () => {
+  it("keeps the file upload when a metadata edit follows a queued pushDocument", async () => {
     let release!: () => void;
     (sync.pushFolder as ReturnType<typeof vi.fn>).mockImplementationOnce(
       () => new Promise<void>(r => { release = r; }),
@@ -98,8 +98,80 @@ describe("enqueueSync", () => {
 
     release();
     await flush();
-    expect(sync.pushDocument).not.toHaveBeenCalled();
-    expect(sync.pushDocumentMeta).toHaveBeenCalledTimes(1);
+    expect(sync.pushDocumentMeta).not.toHaveBeenCalled();
+    expect(sync.pushDocument).toHaveBeenCalledTimes(1);
+    expect(sync.pushDocument).toHaveBeenCalledWith(expect.objectContaining({ name: "Renamed" }), "p1", "u1");
+  });
+
+  it("still sends an edit made while the same entity is being pushed", async () => {
+    let release!: () => void;
+    (sync.pushFolder as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => new Promise<void>(r => { release = r; }),
+    );
+    enqueueSync({ kind: "pushFolder", folder: { id: "f1", name: "Old" }, profileId: "p1", userId: "u1" });
+    await flush();
+    enqueueSync({ kind: "pushFolder", folder: { id: "f1", name: "New" }, profileId: "p1", userId: "u1" });
+
+    release();
+    await flush();
+    expect(sync.pushFolder).toHaveBeenLastCalledWith({ id: "f1", name: "New" }, "p1", "u1");
+    expect(getSyncState().pending).toBe(0);
+  });
+});
+
+describe("pullKeepingUnsynced", () => {
+  const profile: Profile = { id: "p1", name: "Maria", avatar: "", color: "#fff" };
+  const doc: Document = {
+    id: "d1", name: "Passport", folderId: "f1", tags: [], notes: "", filePath: "",
+    originalName: "p.pdf", dateAdded: "", fileType: "pdf", fileSize: 1, storagePath: "u1/p1/d1.pdf",
+  };
+  const ids = { profileId: "p1", userId: "u1" };
+  // Offline: everything enqueued stays queued
+  beforeEach(() => {
+    for (const push of Object.values(sync)) (push as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("offline"));
+  });
+  afterEach(() => {
+    for (const push of Object.values(sync)) (push as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+  });
+
+  it("keeps an unsynced password over a stale cloud copy", async () => {
+    enqueueSync({ kind: "pushProfile", profile: { ...profile, password: "hash" }, userId: "u1" });
+    const vault = await pullKeepingUnsynced(async () => ({ profiles: [profile] }));
+    expect(vault.profiles).toEqual([{ ...profile, password: "hash" }]);
+  });
+
+  it("keeps changes queued while the fetch was running", async () => {
+    const vault = await pullKeepingUnsynced(async () => {
+      enqueueSync({ kind: "pushProfile", profile: { ...profile, id: "p2" }, userId: "u1" });
+      return { profiles: [profile] };
+    });
+    expect(vault.profiles.map(p => p.id)).toEqual(["p1", "p2"]);
+  });
+
+  it("keeps unsynced document edits without losing the cloud file path", async () => {
+    enqueueSync({ kind: "pushDocumentMeta", doc: { ...doc, name: "Renamed", storagePath: undefined }, ...ids });
+    const vault = await pullKeepingUnsynced(async () => ({ documents: { p1: [doc] } }));
+    expect(vault.documents.p1).toEqual([{ ...doc, name: "Renamed" }]);
+  });
+
+  it("keeps restored items the cloud has never seen", async () => {
+    enqueueSync({ kind: "pushFolder", folder: folder("f1"), ...ids });
+    enqueueSync({ kind: "pushDocument", doc, ...ids });
+    enqueueSync({ kind: "pushKit", kit: { id: "k1", name: "Travel", docIds: ["d1"] }, ...ids });
+    const vault = await pullKeepingUnsynced(async () => ({}));
+    expect([vault.folders.p1, vault.documents.p1, vault.kits.p1].map(l => l.length)).toEqual([1, 1, 1]);
+  });
+
+  it("does not bring back items deleted offline", async () => {
+    enqueueSync({ kind: "removeFolder", folderId: "f1", ...ids });
+    enqueueSync({ kind: "removeDocument", docId: "d2", fileType: "pdf", ...ids });
+    enqueueSync({ kind: "removeKit", kitId: "k1", userId: "u1" });
+    const vault = await pullKeepingUnsynced(async () => ({
+      folders: { p1: [folder("f1")] },
+      documents: { p1: [doc, { ...doc, id: "d2", folderId: "f2" }] },
+      kits: { p1: [{ id: "k1", name: "Travel", docIds: [] }] },
+    }));
+    expect([vault.folders.p1, vault.documents.p1, vault.kits.p1]).toEqual([[], [], []]);
   });
 });
 

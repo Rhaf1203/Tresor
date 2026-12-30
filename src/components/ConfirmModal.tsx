@@ -32,8 +32,8 @@ export default function ConfirmModal({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent className="w-[320px] max-w-[320px] p-0 gap-0 bg-card border-border">
-        <DialogHeader className="px-4 py-3 border-b border-border">
+      <DialogContent className="w-[320px] max-w-[calc(100vw-1rem)] p-0 gap-0 bg-card border-border">
+        <DialogHeader className="pl-4 pr-12 py-3 border-b border-border">
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} className="text-destructive shrink-0" />
             <DialogTitle className="text-sm font-semibold text-foreground">{title}</DialogTitle>
@@ -45,10 +45,11 @@ export default function ConfirmModal({
 
           {requirePassword && (
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-medium text-muted-foreground">
+              <label htmlFor="confirm-pw" className="text-[11px] font-medium text-muted-foreground">
                 Enter your password to confirm
               </label>
               <Input
+                id="confirm-pw"
                 type="password"
                 value={pw}
                 autoFocus

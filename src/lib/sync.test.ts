@@ -247,3 +247,53 @@ describe("sync functions throw when supabase reports an error", () => {
     await expect(pullAllData("user1")).rejects.toThrow(/fetch failed/);
   });
 });
+
+// ── Storage cleanup ───────────────────────────────────────────
+
+describe("deleting cloud files", () => {
+  /** In-memory bucket that pages its listing at 100, like Supabase. */
+  function fakeBucket(paths: string[], canDelete = true) {
+    const files = new Set(paths);
+    return {
+      files,
+      list: vi.fn(async (prefix: string, { limit = 100 } = {}) => {
+        const names = new Set([...files].filter(p => p.startsWith(prefix + "/")).map(p => p.slice(prefix.length + 1).split("/")[0]));
+        return { data: [...names].slice(0, limit).map(name => ({ name })), error: null };
+      }),
+      remove: vi.fn(async (gone: string[]) => {
+        if (!canDelete) return { data: [], error: null };
+        gone.forEach(p => files.delete(p));
+        return { data: gone.map(name => ({ name })), error: null };
+      }),
+    };
+  }
+  const paths = (profile: string, n: number) => Array.from({ length: n }, (_, i) => `u1/${profile}/${i}.pdf`);
+
+  async function setup(bucket: ReturnType<typeof fakeBucket>) {
+    const { supabase } = await import("./supabase");
+    (supabase.storage.from as ReturnType<typeof vi.fn>).mockReturnValue(bucket);
+    (supabase.from as ReturnType<typeof vi.fn>).mockReturnValue(makeQuery([]));
+    Object.assign(supabase, { rpc: vi.fn().mockResolvedValue({ error: null }) });
+    return { supabase, ...(await import("./sync")) };
+  }
+
+  it("removes all of a profile's files, past the first page, and no one else's", async () => {
+    const bucket = fakeBucket([...paths("p1", 250), ...paths("p2", 3)]);
+    const { removeProfile } = await setup(bucket);
+    await removeProfile("p1", "u1");
+    expect([...bucket.files]).toEqual(paths("p2", 3));
+  });
+
+  it("removes files from every profile when the account is deleted", async () => {
+    const bucket = fakeBucket([...paths("p1", 150), ...paths("p2", 3)]);
+    const { deleteAllUserData, supabase } = await setup(bucket);
+    await deleteAllUserData("u1");
+    expect(bucket.files.size).toBe(0);
+    expect((supabase as unknown as { rpc: unknown }).rpc).toHaveBeenCalledWith("delete_own_account");
+  });
+
+  it("fails instead of looping when the server refuses to delete", async () => {
+    const { removeProfile } = await setup(fakeBucket(paths("p1", 2), false));
+    await expect(removeProfile("p1", "u1")).rejects.toThrow(/no files were removed/);
+  });
+});

@@ -4,6 +4,22 @@
 
 @custom-variant touch (@media (pointer: coarse));
 
+/* Grows a small button's hit area to 44px on touch screens without moving
+   anything. The button itself must be positioned. */
+@utility tap {
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -22,6 +38,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -41,15 +58,16 @@
   --card-foreground: oklch(0.18 0.005 80);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.005 80);
-  --primary: oklch(0.62 0.165 68);
+  --primary: oklch(0.520 0.168 68);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.92 0.003 80);
   --secondary-foreground: oklch(0.18 0.005 80);
   --muted: oklch(0.93 0.003 80);
-  --muted-foreground: oklch(0.50 0.008 75);
+  --muted-foreground: oklch(0.46 0.010 70);
   --accent: oklch(0.62 0.165 68);
   --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.55 0.20 27);
+  --destructive: oklch(0.540 0.22 27);
+  --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.86 0.005 75);
   --input: oklch(0.92 0.003 80);
   --ring: oklch(0.62 0.165 68);
@@ -68,10 +86,11 @@
   --secondary: oklch(0.19 0.004 80);
   --secondary-foreground: oklch(0.88 0.007 80);
   --muted: oklch(0.18 0.004 80);
-  --muted-foreground: oklch(0.52 0.008 75);
+  --muted-foreground: oklch(0.610 0.009 75);
   --accent: oklch(0.72 0.165 68);
   --accent-foreground: oklch(0.1 0 0);
-  --destructive: oklch(0.58 0.18 27);
+  --destructive: oklch(0.625 0.19 27);
+  --destructive-foreground: oklch(0.1 0 0);
   --border: oklch(0.26 0.007 75);
   --input: oklch(0.19 0.004 80);
   --ring: oklch(0.72 0.165 68);
