@@ -5,13 +5,14 @@ import { addProfile, deleteProfile, updateProfile, loadDocuments } from "../stor
 import { hashPassword, verifyPassword, needsRehash, MIN_PASSWORD_LENGTH, sanitizeName, MAX_NAME_LENGTH } from "../lib/crypto";
 import { remainingLockMs, recordFailedAttempt, attemptsRemaining, clearLockout, formatLockCountdown } from "../lib/lockout";
 import { enqueueSync } from "../lib/syncQueue";
+import { removeLocalFiles } from "../lib/desktopFiles";
 import SyncStatusIndicator from "./SyncStatusIndicator";
 import AccountModal from "./AccountModal";
 import PrivacyModal from "./PrivacyModal";
 import { initials, dragTitle } from "../lib/shared";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { invoke } from "@tauri-apps/api/core";
+import { closeWindow, minimizeWindow } from "../lib/windowControls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
   const [adding, setAdding]       = useState(false);
   const [newName, setNewName]     = useState("");
   const [color, setColor]         = useState(COLORS[0]);
-  const [selected, setSelected]   = useState<string | null>(null);
+  const [selected, setSelected]   = useState<string | null>(profiles.length === 1 ? profiles[0].id : null);
 
   const [pwTarget, setPwTarget]   = useState<Profile | null>(null);
   const [pwMode, setPwMode]       = useState<PasswordMode>("enter");
@@ -76,14 +77,11 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
   // While the unlock overlay is open, keep the lock countdown live (and pick up
   // any lock that was persisted from a previous session).
   useEffect(() => {
-    if (!pwTarget || pwMode !== "enter") { setLockMs(0); return; }
+    if (!pwTarget || pwMode === "set") { setLockMs(0); return; }
     setLockMs(remainingLockMs(pwTarget.id));
     const id = setInterval(() => setLockMs(remainingLockMs(pwTarget.id)), 500);
     return () => clearInterval(id);
   }, [pwTarget, pwMode]);
-
-  async function minimize() { try { await getCurrentWindow().minimize(); } catch { /* ignore */ } }
-  async function close()    { try { await invoke("quit_app");             } catch { /* ignore */ } }
 
   async function handleCreate() {
     if (creating) return;
@@ -119,14 +117,33 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
   async function confirmDeleteProfile(password?: string) {
     if (!deleteTarget) return;
     if (deleteTarget.password) {
-      const match = await verifyPassword(password ?? "", deleteTarget.password);
-      if (!match) { setDeletePwError("Incorrect password."); return; }
+      const problem = await checkPassword(deleteTarget, password ?? "");
+      if (problem) { setDeletePwError(problem); return; }
     }
+    await removeLocalFiles(loadDocuments(deleteTarget.id));
     if (userId) enqueueSync({ kind: "removeProfile", profileId: deleteTarget.id, userId });
     onProfilesChange(deleteProfile(deleteTarget.id));
     if (selected === deleteTarget.id) setSelected(null);
     setDeleteTarget(null);
     setDeletePwError("");
+  }
+
+  /**
+   * Every password prompt goes through the same guess limit. Returns what to
+   * tell the user, or "" when the password is right.
+   */
+  async function checkPassword(p: Profile, input: string): Promise<string> {
+    const waitMs = remainingLockMs(p.id);
+    if (waitMs > 0) return `Too many attempts. Try again in ${formatLockCountdown(waitMs)}.`;
+    if (await verifyPassword(input, p.password ?? "")) { clearLockout(p.id); return ""; }
+    if (recordFailedAttempt(p.id) > 0) return "Too many attempts. This profile is locked for a while.";
+    const left = attemptsRemaining(p.id);
+    return `Incorrect password. ${left} attempt${left !== 1 ? "s" : ""} left before a cool-off.`;
+  }
+
+  function saveProfileChange(p: Profile) {
+    onProfilesChange(updateProfile(p));
+    if (userId) enqueueSync({ kind: "pushProfile", profile: p, userId });
   }
 
   function handleOpen(p: Profile) {
@@ -150,8 +167,15 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
     setPwConfirm(""); setPwError(""); setPwVisible(false);
   }
 
+  // Encrypted files only open with the password they were added under, so
+  // removing it (or setting a different one) would strand them.
+  const encryptedCount = pwTarget && pwMode !== "enter"
+    ? loadDocuments(pwTarget.id).filter(d => d.encrypted).length
+    : 0;
+  const removalBlocked = pwMode === "remove" && encryptedCount > 0;
+
   async function handlePwSubmit() {
-    if (!pwTarget || pwBusy) return;
+    if (!pwTarget || pwBusy || removalBlocked) return;
 
     // Block guesses while the profile is in a cool-off.
     if (pwMode === "enter" && remainingLockMs(pwTarget.id) > 0) {
@@ -174,7 +198,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
           clearLockout(pwTarget.id);
           if (needsRehash(pwTarget.password ?? "")) {
             const hashed = await hashPassword(pwInput);
-            onProfilesChange(updateProfile({ ...pwTarget, password: hashed }));
+            saveProfileChange({ ...pwTarget, password: hashed });
           }
           onSelect(pwTarget.id, pwInput); setPwTarget(null);
         } else {
@@ -190,13 +214,13 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
         }
       } else if (pwMode === "set") {
         const hashed = await hashPassword(pwInput);
-        onProfilesChange(updateProfile({ ...pwTarget, password: hashed }));
+        saveProfileChange({ ...pwTarget, password: hashed });
         closePwOverlay();
       } else if (pwMode === "remove") {
-        const match = await verifyPassword(pwInput, pwTarget.password ?? "");
-        if (!match) { setPwError("Incorrect password."); return; }
+        const problem = await checkPassword(pwTarget, pwInput);
+        if (problem) { setPwError(problem); setLockMs(remainingLockMs(pwTarget.id)); return; }
         const { password: _pw, ...rest } = pwTarget;
-        onProfilesChange(updateProfile(rest as Profile));
+        saveProfileChange(rest);
         closePwOverlay();
       }
     } finally {
@@ -204,7 +228,9 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
     }
   }
 
-  const hClass = isTauri ? "h-[460px]" : "min-h-screen";
+  const hClass = isTauri ? "h-[460px]" : "h-dvh";
+  // The desktop window is phone-sized; keep the same proportions in a wide browser
+  const webWidth = !isTauri && "w-full max-w-md mx-auto";
 
   /* ── Shared title bar (Tauri only) ── */
   const titleBar = isTauri ? (
@@ -219,8 +245,8 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
       </div>
       <div className="flex items-center gap-0.5" style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
         <SyncStatusIndicator />
-        <TitleBtn onClick={minimize} label="Minimize"><Minus size={10} /></TitleBtn>
-        <TitleBtn onClick={close} isClose label="Close"><X size={10} /></TitleBtn>
+        <TitleBtn onClick={minimizeWindow} label="Minimize"><Minus size={10} /></TitleBtn>
+        <TitleBtn onClick={closeWindow} isClose label="Close"><X size={10} /></TitleBtn>
       </div>
     </div>
   ) : null;
@@ -235,12 +261,12 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
     const modeLabel = pwMode === "enter"
       ? "Enter Password"
       : pwMode === "set" ? "Set Password" : "Remove Password";
-    const locked = pwMode === "enter" && lockMs > 0;
+    const locked = lockMs > 0;
 
     return (
       <div className={cn(hClass, "bg-background text-foreground text-[13px] overflow-hidden flex flex-col")}>
         {titleBar}
-        <div className="px-5 py-6 flex flex-col items-center gap-5 overflow-y-auto flex-1">
+        <div className={cn("px-5 py-6 flex flex-col items-center gap-5 overflow-y-auto flex-1", webWidth)}>
           <div className="w-12 h-12 rounded-xl bg-primary/10 border border-primary/25 flex items-center justify-center">
             <KeyRound size={22} className="text-primary" />
           </div>
@@ -251,15 +277,16 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
 
           <div className="w-full flex flex-col gap-3">
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-muted-foreground">
+              <label htmlFor="profile-pw" className="text-[11px] font-medium text-muted-foreground">
                 {pwMode === "set" ? "New password" : pwMode === "remove" ? "Current password" : "Password"}
               </label>
               <div className="relative">
                 <Input
+                  id="profile-pw"
                   type={pwVisible ? "text" : "password"}
                   value={pwInput}
                   autoFocus
-                  disabled={locked}
+                  disabled={locked || removalBlocked}
                   onChange={(e) => { setPwInput(e.target.value); setPwError(""); }}
                   onKeyDown={(e) => { if (e.key === "Enter") handlePwSubmit(); if (e.key === "Escape") closePwOverlay(); }}
                   className="h-9 bg-secondary border-border pr-9 disabled:opacity-50"
@@ -269,7 +296,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   type="button"
                   onClick={() => setPwVisible(v => !v)}
                   aria-label={pwVisible ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="tap absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
                   {pwVisible ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
@@ -277,8 +304,8 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
             </div>
 
             {pwMode === "set" && (
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Confirm password</label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">Confirm password</span>
                 <Input
                   type={pwVisible ? "text" : "password"}
                   value={pwConfirm}
@@ -287,7 +314,15 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   className="h-9 bg-secondary border-border"
                   placeholder="••••••••"
                 />
-              </div>
+              </label>
+            )}
+
+            {encryptedCount > 0 && (
+              <p role="note" className="text-xs text-foreground bg-secondary border border-border px-3 py-2 rounded-md leading-relaxed">
+                {removalBlocked
+                  ? `This password can't be removed yet: ${encryptedCount} encrypted file${encryptedCount !== 1 ? "s" : ""} can only be opened with it. Open the profile, download and delete the encrypted files, then try again.`
+                  : "This profile already has encrypted files. Enter the same password you used before, or those files won't open."}
+              </p>
             )}
 
             {locked
@@ -301,7 +336,8 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
             <Button variant="outline" size="sm" className="flex-1 border-border" onClick={closePwOverlay}>
               Cancel
             </Button>
-            <Button size="sm" className="flex-1" onClick={handlePwSubmit} disabled={pwBusy || locked}>
+            <Button size="sm" className="flex-1" onClick={handlePwSubmit} disabled={pwBusy || locked || removalBlocked}
+              title={removalBlocked ? "Encrypted files still need this password" : undefined}>
               {pwBusy
                 ? (pwMode === "enter" ? "Unlocking…" : pwMode === "set" ? "Saving…" : "Removing…")
                 : locked ? "Locked"
@@ -318,7 +354,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
     return (
       <div className={cn(hClass, "bg-background text-foreground text-[13px] overflow-hidden flex flex-col")}>
         {titleBar}
-        <div className="px-5 py-5 flex flex-col gap-4 overflow-y-auto flex-1">
+        <div className={cn("px-5 py-5 flex flex-col gap-4 overflow-y-auto flex-1", webWidth)}>
           {/* Brand */}
           <div className="flex flex-col items-center gap-2 text-center">
             <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/25 flex items-center justify-center">
@@ -337,8 +373,8 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
               <p className="text-xs font-semibold text-foreground">Create Your First Profile</p>
             </div>
 
-            <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-muted-foreground">Name</label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium text-muted-foreground">Name</span>
               <Input
                 type="text" value={newName}
                 onChange={(e) => setNewName(e.target.value.slice(0, MAX_NAME_LENGTH))}
@@ -347,14 +383,14 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                 maxLength={MAX_NAME_LENGTH}
                 className="h-9 bg-secondary border-border"
               />
-            </div>
+            </label>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-medium text-muted-foreground">Color</label>
+              <span className="text-[11px] font-medium text-muted-foreground">Color</span>
               <div className="flex gap-2">
                 {COLORS.map((s) => (
-                  <button key={s} onClick={() => setColor(s)}
-                    className={cn("w-6 h-6 rounded-full cursor-pointer p-0 transition-all border-2",
+                  <button key={s} onClick={() => setColor(s)} aria-label={`Color ${COLORS.indexOf(s) + 1}`} aria-pressed={color === s}
+                    className={cn("w-[26px] h-[26px] rounded-full cursor-pointer p-0 transition-all border-2",
                       color === s ? "border-foreground scale-110" : "border-transparent hover:scale-105")}
                     style={{ background: s }} />
                 ))}
@@ -383,16 +419,16 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   <div className="relative">
                     <Input type={pwVisible ? "text" : "password"} value={onboardPw}
                       onChange={(e) => { setOnboardPw(e.target.value); setOnboardPwErr(""); }}
-                      placeholder="Password" className="h-8 text-xs bg-secondary border-border pr-8" />
+                      placeholder="Password" aria-label="Password" className="h-8 text-xs bg-secondary border-border pr-8" />
                     <button type="button" onClick={() => setPwVisible(v => !v)}
                       aria-label={pwVisible ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground bg-transparent border-none cursor-pointer p-0">
+                      className="tap absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground bg-transparent border-none cursor-pointer p-0">
                       {pwVisible ? <EyeOff size={13} /> : <Eye size={13} />}
                     </button>
                   </div>
                   <Input type={pwVisible ? "text" : "password"} value={onboardPwC}
                     onChange={(e) => { setOnboardPwC(e.target.value); setOnboardPwErr(""); }}
-                    placeholder="Confirm password" className="h-8 text-xs bg-secondary border-border" />
+                    placeholder="Confirm password" aria-label="Confirm password" className="h-8 text-xs bg-secondary border-border" />
                   {onboardPwErr && <p className="text-xs text-destructive">{onboardPwErr}</p>}
                 </div>
               )}
@@ -412,7 +448,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
     <div className={cn(hClass, "bg-background text-foreground text-[13px] overflow-hidden flex flex-col")}>
       {titleBar}
 
-      <div className="flex flex-col flex-1 overflow-hidden px-4 py-4 gap-3">
+      <div className={cn("flex flex-col flex-1 overflow-hidden px-4 py-4 gap-3", webWidth)}>
         {/* Header */}
         <div>
           <p className="text-sm font-semibold text-foreground">Select Profile</p>
@@ -427,13 +463,18 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
             return (
               <div
                 key={p.id}
-                onClick={() => setSelected(p.id)}
-                onDoubleClick={() => handleOpen(p)}
                 className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-xl border cursor-default transition-colors select-none",
+                  "flex items-center gap-3 px-3 rounded-xl border transition-colors select-none",
                   isSel ? "bg-primary/10 border-primary" : "bg-card border-border hover:bg-secondary",
                 )}
               >
+                <button
+                  onClick={() => { if (isSel) { handleOpen(p); } else { setSelected(p.id); } }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleOpen(p); } }}
+                  aria-pressed={isSel}
+                  title={isSel ? "Open" : "Select (Enter to open)"}
+                  className="flex items-center gap-3 flex-1 min-w-0 py-2.5 bg-transparent border-none text-left cursor-pointer outline-none rounded-lg focus-visible:ring-2 focus-visible:ring-primary"
+                >
                 {/* Avatar */}
                 <div
                   className="w-10 h-10 rounded-lg border border-border/30 flex items-center justify-center shrink-0 overflow-hidden"
@@ -456,15 +497,16 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   </span>
                   <span className="text-[10px] text-muted-foreground">{count} file{count !== 1 ? "s" : ""}</span>
                 </div>
+                </button>
 
                 {/* Actions */}
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     onClick={(e) => openPasswordSet(e, p)}
-                    title={p.password ? "Change / remove password" : "Set password"}
-                    aria-label={p.password ? "Change or remove password" : "Set password"}
+                    title={p.password ? "Remove password" : "Set password"}
+                    aria-label={p.password ? `Remove password for ${p.name}` : `Set password for ${p.name}`}
                     className={cn(
-                      "w-6 h-6 rounded-full border flex items-center justify-center transition-colors cursor-pointer p-0",
+                      "w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] rounded-full border flex items-center justify-center transition-colors cursor-pointer p-0",
                       p.password
                         ? "bg-primary border-primary text-primary-foreground hover:bg-primary/80"
                         : "bg-background border-border text-muted-foreground hover:border-primary hover:text-primary",
@@ -475,8 +517,8 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   <button
                     onClick={(e) => handleDelete(e, p)}
                     title="Delete profile"
-                    aria-label="Delete profile"
-                    className="w-6 h-6 rounded-full bg-background border border-border text-muted-foreground text-[10px] flex items-center justify-center p-0 cursor-pointer hover:text-destructive hover:border-destructive/50 transition-colors"
+                    aria-label={`Delete profile ${p.name}`}
+                    className="w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] rounded-full bg-background border border-border text-muted-foreground text-[10px] flex items-center justify-center p-0 cursor-pointer hover:text-destructive hover:border-destructive/50 transition-colors"
                   >
                     ×
                   </button>
@@ -490,20 +532,20 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
             <div className="bg-card border border-border p-3.5 rounded-xl mt-0.5">
               <p className="text-xs font-medium text-foreground mb-2.5">New Profile</p>
               <div className="flex flex-col gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Name</label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">Name</span>
                   <Input type="text" value={newName} onChange={(e) => setNewName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleCreate();
                       if (e.key === "Escape") { setAdding(false); setNewName(""); }
                     }}
                     autoFocus className="h-8 text-xs bg-secondary border-border" />
-                </div>
+                </label>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[11px] font-medium text-muted-foreground">Color</label>
+                  <span className="text-[11px] font-medium text-muted-foreground">Color</span>
                   <div className="flex gap-1.5">
                     {COLORS.map((s) => (
-                      <button key={s} onClick={() => setColor(s)}
+                      <button key={s} onClick={() => setColor(s)} aria-label={`Color ${COLORS.indexOf(s) + 1}`} aria-pressed={color === s}
                         className={cn("w-5 h-5 cursor-pointer p-0 transition-all rounded-full",
                           color === s ? "ring-2 ring-foreground ring-offset-1 ring-offset-card" : "")}
                         style={{ background: s, border: `1px solid ${color === s ? "transparent" : "rgba(255,255,255,0.15)"}` }} />
@@ -563,12 +605,12 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   <a
                     href="/"
                     title="Back to Tresor website"
-                    className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors no-underline cursor-pointer p-0"
+                    className="flex items-center gap-1 touch:min-h-[44px] text-[10px] text-muted-foreground hover:text-foreground transition-colors no-underline cursor-pointer p-0"
                   >
                     ← Website
                   </a>
                   {(userId || onLogout) && (
-                    <span className="text-[10px] text-muted-foreground/40 mx-1">·</span>
+                    <span className="text-[10px] text-muted-foreground mx-1">·</span>
                   )}
                 </>
               )}
@@ -576,27 +618,27 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                 <button
                   onClick={() => setShowAccount(true)}
                   title="Account settings"
-                  className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="flex items-center gap-1 touch:min-h-[44px] text-[10px] text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
                   <Settings size={10} />
                   Account
                 </button>
               )}
               {onLogout && userId && (
-                <span className="text-[10px] text-muted-foreground/40 mx-1">·</span>
+                <span className="text-[10px] text-muted-foreground mx-1">·</span>
               )}
               {onLogout && (
                 <button
                   onClick={onLogout}
                   title="Sign out"
-                  className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-destructive transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="flex items-center gap-1 touch:min-h-[44px] text-[10px] text-muted-foreground hover:text-destructive transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
                   <LogOut size={10} />
                   Sign Out
                 </button>
               )}
             </div>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="touch:hidden text-[10px] text-muted-foreground">
               {selected ? "Double-click to open" : "Click to select"}
             </p>
           </div>

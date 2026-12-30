@@ -1,23 +1,26 @@
 import { describe, it, expect } from "vitest";
 import {
-  MS_PER_DAY, daysUntilExact, daysUntil, isExpired, isExpiringWithin,
+  MS_PER_DAY, daysUntil, isExpired, isExpiringWithin,
   formatShortDate, formatMediumDate, formatLongDate,
 } from "./dates";
 
 const NOW = new Date("2026-06-12T10:00:00.000Z");
 const inDays = (n: number) => new Date(NOW.getTime() + n * MS_PER_DAY);
 
-describe("daysUntilExact", () => {
-  it("is positive for future dates and negative for past", () => {
-    expect(daysUntilExact(inDays(5), NOW)).toBeCloseTo(5);
-    expect(daysUntilExact(inDays(-3), NOW)).toBeCloseTo(-3);
-  });
-});
-
 describe("daysUntil", () => {
-  it("rounds partial days up", () => {
-    expect(daysUntil(new Date(NOW.getTime() + 0.2 * MS_PER_DAY), NOW)).toBe(1);
-    expect(daysUntil(inDays(2), NOW)).toBe(2);
+  it("is positive for future dates and negative for past", () => {
+    expect(daysUntil(inDays(5), NOW)).toBe(5);
+    expect(daysUntil(inDays(-3), NOW)).toBe(-3);
+  });
+
+  it("counts calendar days, whatever the time of day", () => {
+    const lateEvening = new Date(2026, 5, 12, 23, 30);
+    expect(daysUntil("2026-06-12", lateEvening)).toBe(0);
+    expect(daysUntil("2026-06-13", lateEvening)).toBe(1);
+  });
+
+  it("is NaN for an unparseable date", () => {
+    expect(daysUntil("not-a-date", NOW)).toBeNaN();
   });
 });
 
@@ -25,6 +28,7 @@ describe("isExpired", () => {
   it("is true only once the date is past", () => {
     expect(isExpired(inDays(-1), NOW)).toBe(true);
     expect(isExpired(inDays(1), NOW)).toBe(false);
+    expect(isExpired(inDays(0), NOW)).toBe(false);
   });
 });
 

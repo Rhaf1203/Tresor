@@ -40,6 +40,22 @@ describe("useAutoLock", () => {
     expect(onIdle).toHaveBeenCalled();
   });
 
+  it("locks on the first touch after the device slept past the limit", () => {
+    const onIdle = vi.fn();
+    renderHook(() => useAutoLock(5, onIdle));
+    vi.setSystemTime(Date.now() + 8 * 60 * 60_000); // asleep: no timers ran
+    window.dispatchEvent(new Event("touchstart"));
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it("locks as soon as the app is shown again after the limit", () => {
+    const onIdle = vi.fn();
+    renderHook(() => useAutoLock(5, onIdle));
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
   it("removes listeners on unmount", () => {
     const onIdle = vi.fn();
     const { unmount } = renderHook(() => useAutoLock(5, onIdle));

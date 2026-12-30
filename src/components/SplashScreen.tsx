@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { isTauri } from "../lib/env";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { invoke } from "@tauri-apps/api/core";
+import { closeWindow, minimizeWindow } from "../lib/windowControls";
 
 interface Props { onDone: () => void; }
 
@@ -23,16 +23,13 @@ export default function SplashScreen({ onDone }: Props) {
     }
 
     const t1 = setTimeout(() => setVisible(true), 80);
-    const t2 = setTimeout(() => setFading(true), 2300);
-    const t3 = setTimeout(() => onDone(), 2800);
+    const t2 = setTimeout(() => setFading(true), 650);
+    const t3 = setTimeout(() => onDone(), 900);
     return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
   }, []);
 
-  async function minimize() { try { await getCurrentWindow().minimize(); } catch { /* ignore */ } }
-  async function close()    { try { await invoke("quit_app");             } catch { /* ignore */ } }
-
   return (
-    <div className={cn(isTauri ? "h-[460px]" : "h-screen", "bg-background flex flex-col overflow-hidden select-none")}>
+    <div className={cn(isTauri ? "h-[460px]" : "h-dvh", "bg-background flex flex-col overflow-hidden select-none")}>
       {/* Title bar — Tauri only */}
       {isTauri && (
         <div
@@ -45,8 +42,8 @@ export default function SplashScreen({ onDone }: Props) {
             <span className="text-xs font-semibold text-primary tracking-wider">Tresor</span>
           </div>
           <div className="flex gap-0.5" style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
-            <TitleBtn onClick={minimize} label="Minimize"><Minus size={10} /></TitleBtn>
-            <TitleBtn onClick={close} isClose label="Close"><X size={10} /></TitleBtn>
+            <TitleBtn onClick={minimizeWindow} label="Minimize"><Minus size={10} /></TitleBtn>
+            <TitleBtn onClick={closeWindow} isClose label="Close"><X size={10} /></TitleBtn>
           </div>
         </div>
       )}
@@ -54,7 +51,7 @@ export default function SplashScreen({ onDone }: Props) {
       {/* Splash content */}
       <div
         className={cn(
-          "flex-1 flex flex-col items-center justify-center gap-7 transition-opacity duration-600",
+          "flex-1 flex flex-col items-center justify-center gap-7 transition-opacity duration-200",
           visible && !fading ? "opacity-100" : "opacity-0",
         )}
       >
@@ -72,11 +69,11 @@ export default function SplashScreen({ onDone }: Props) {
         {/* Loading indicator */}
         <div className="flex flex-col items-center gap-2 mt-1">
           <div className="w-32 h-0.5 rounded-full bg-border overflow-hidden">
-            <div className="h-full bg-primary/50 rounded-full animate-[progress_2.2s_ease-in-out_forwards]"
-              style={{ width: "0%", animation: "splash-load 2.2s ease-out forwards" }}
+            <div className="h-full bg-primary/50 rounded-full "
+              style={{ width: "0%", animation: "splash-load 0.6s ease-out forwards" }}
             />
           </div>
-          <span className="text-[11px] text-muted-foreground/60 tracking-wider">Opening your treasury…</span>
+          <span className="text-[11px] text-muted-foreground tracking-wider">Opening your treasury…</span>
         </div>
 
         <style>{`

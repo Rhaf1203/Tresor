@@ -7,20 +7,26 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Eye, EyeOff, User, KeyRound, Trash2, ChevronRight, ChevronLeft, FileText } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Eye, EyeOff, User, KeyRound, Trash2, ChevronRight, ChevronLeft, FileText, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isTauri } from "../lib/env";
 
 interface Props {
   userId: string;
   userEmail: string;
+  /** The open profile's auto-lock setting; omitted when no profile is open. */
+  autoLock?: { minutes: number; onChange: (minutes: number) => void };
   onClose: () => void;
   onDeleted: () => void;
   onPrivacyPolicy: () => void;
 }
 
+const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60, 0]; // minutes; 0 = never
+
 type Section = "main" | "change-password" | "delete-confirm";
 
-export default function AccountModal({ userId, userEmail, onClose, onDeleted, onPrivacyPolicy }: Props) {
+export default function AccountModal({ userId, userEmail, autoLock, onClose, onDeleted, onPrivacyPolicy }: Props) {
   const [section, setSection]         = useState<Section>("main");
   const [newPw, setNewPw]             = useState("");
   const [confirmPw, setConfirmPw]     = useState("");
@@ -71,16 +77,16 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
 
   return (
     <Dialog open onOpenChange={o => !o && onClose()}>
-      <DialogContent className="w-[340px] max-w-[340px] p-0 gap-0 bg-card border-border flex flex-col max-h-[430px]">
+      <DialogContent className="w-[340px] max-w-[calc(100vw-1rem)] p-0 gap-0 bg-card border-border flex flex-col max-h-[430px]">
 
         {/* Header */}
-        <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
+        <DialogHeader className="pl-4 pr-12 py-3 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
             {section !== "main" && (
               <button
                 onClick={goBack}
                 aria-label="Back"
-                className="w-6 h-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors bg-transparent border-none cursor-pointer p-0 -ml-1 shrink-0"
+                className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors bg-transparent border-none cursor-pointer p-0 -ml-1 shrink-0"
               >
                 <ChevronLeft size={14} />
               </button>
@@ -108,6 +114,22 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
 
               {/* Settings rows */}
               <div className="flex flex-col rounded-xl border border-border overflow-hidden">
+                {autoLock && (
+                  <div className="flex items-center gap-3 px-3 py-2 border-b border-border">
+                    <Timer size={14} className="text-muted-foreground shrink-0" />
+                    <span className="text-xs text-foreground flex-1">Lock this profile when idle</span>
+                    <Select value={String(autoLock.minutes)} onValueChange={v => autoLock.onChange(Number(v))}>
+                      <SelectTrigger size="sm" aria-label="Lock this profile when idle" className="w-[110px] text-xs border-border">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {AUTO_LOCK_CHOICES.map(m => (
+                          <SelectItem key={m} value={String(m)} className="text-xs">{m === 0 ? "Never" : `${m} min`}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <SettingsRow
                   icon={<KeyRound size={14} />}
                   label="Change Password"
@@ -143,9 +165,10 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
             <>
               <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">New Password</label>
+                  <label htmlFor="account-new-pw" className="text-[11px] font-medium text-muted-foreground">New Password</label>
                   <div className="relative">
                     <Input
+                      id="account-new-pw"
                       type={showPw ? "text" : "password"}
                       value={newPw}
                       autoFocus
@@ -158,15 +181,15 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
                       type="button"
                       onClick={() => setShowPw(v => !v)}
                       aria-label={showPw ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
+                      className="tap absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
                     >
                       {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Confirm New Password</label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">Confirm New Password</span>
                   <Input
                     type={showPw ? "text" : "password"}
                     value={confirmPw}
@@ -175,7 +198,7 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
                     placeholder="••••••••"
                     className="h-9 bg-secondary border-border"
                   />
-                </div>
+                </label>
 
                 {error && (
                   <p className="text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-md">
@@ -183,7 +206,7 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
                   </p>
                 )}
                 {success && (
-                  <p className="text-xs text-green-600 dark:text-green-400 bg-green-500/10 border border-green-500/20 px-3 py-2 rounded-md">
+                  <p className="text-xs text-green-800 dark:text-green-400 bg-green-500/10 border border-green-500/20 px-3 py-2 rounded-md">
                     {success}
                   </p>
                 )}
@@ -209,14 +232,15 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
                   <li>Your Tresor account</li>
                   <li>All profiles and their settings</li>
                   <li>All synced files from the cloud</li>
+                  {isTauri && <li>All Tresor files stored on this computer</li>}
                 </ul>
                 <p className="text-[11px] text-destructive font-medium mt-0.5">This cannot be undone.</p>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
                   Type <span className="font-mono font-bold text-foreground">DELETE</span> to confirm
-                </label>
+                </span>
                 <Input
                   autoFocus
                   value={deleteInput}
@@ -228,7 +252,7 @@ export default function AccountModal({ userId, userEmail, onClose, onDeleted, on
                     deleteInput === "DELETE" && "border-destructive",
                   )}
                 />
-              </div>
+              </label>
 
               {error && (
                 <p className="text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-md">
@@ -269,7 +293,7 @@ function SettingsRow({ icon, label, onClick, divider = true }: {
     >
       <span className="text-muted-foreground shrink-0">{icon}</span>
       <span className="text-xs text-foreground flex-1">{label}</span>
-      <ChevronRight size={13} className="text-muted-foreground/40 shrink-0" />
+      <ChevronRight size={13} className="text-muted-foreground shrink-0" />
     </button>
   );
 }

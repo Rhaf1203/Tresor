@@ -1,24 +1,31 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ACTIVITY_EVENTS, shouldAutoLock } from "./autoLock";
 
 /**
  * Locks the active profile after `lockMinutes` of user inactivity by calling
- * `onIdle`. Any of {@link ACTIVITY_EVENTS} resets the timer. A value of 0
- * disables auto-lock. The idle check runs every 30s.
+ * `onIdle`. Any of {@link ACTIVITY_EVENTS} restarts the clock — unless time
+ * already ran out while the device slept, when the first touch must lock
+ * instead of silently extending the session. 0 disables auto-lock.
  */
 export function useAutoLock(lockMinutes: number, onIdle: () => void): void {
   const lastActivityRef = useRef(Date.now());
-  const resetActivity = useCallback(() => { lastActivityRef.current = Date.now(); }, []);
 
   useEffect(() => {
     if (lockMinutes === 0) return;
-    for (const ev of ACTIVITY_EVENTS) window.addEventListener(ev, resetActivity, { passive: true });
-    const interval = setInterval(() => {
-      if (shouldAutoLock(lastActivityRef.current, lockMinutes, Date.now())) onIdle();
-    }, 30_000);
+    const lockIfIdle = () => {
+      const idle = shouldAutoLock(lastActivityRef.current, lockMinutes, Date.now());
+      if (idle) onIdle();
+      return idle;
+    };
+    const onActivity = () => { if (!lockIfIdle()) lastActivityRef.current = Date.now(); };
+
+    for (const ev of ACTIVITY_EVENTS) window.addEventListener(ev, onActivity, { passive: true });
+    document.addEventListener("visibilitychange", lockIfIdle);
+    const interval = setInterval(lockIfIdle, 30_000);
     return () => {
-      for (const ev of ACTIVITY_EVENTS) window.removeEventListener(ev, resetActivity);
+      for (const ev of ACTIVITY_EVENTS) window.removeEventListener(ev, onActivity);
+      document.removeEventListener("visibilitychange", lockIfIdle);
       clearInterval(interval);
     };
-  }, [lockMinutes, resetActivity, onIdle]);
+  }, [lockMinutes, onIdle]);
 }

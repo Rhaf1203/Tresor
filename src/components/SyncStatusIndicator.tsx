@@ -23,11 +23,11 @@ export default function SyncStatusIndicator() {
           tabIndex={0}
           role="status"
           aria-label={label}
-          className="w-7 h-7 touch:w-8 touch:h-8 flex items-center justify-center rounded-md outline-none focus-visible:ring-1 focus-visible:ring-primary"
+          className="w-7 h-7 touch:w-[44px] touch:h-[44px] flex items-center justify-center rounded-md outline-none focus-visible:ring-1 focus-visible:ring-primary"
         >
           {sync.status === "syncing"
             ? <UploadCloud size={14} className="text-primary animate-pulse" />
-            : <CloudOff size={14} className="text-yellow-500" />}
+            : <CloudOff size={14} className="text-yellow-800 dark:text-yellow-400" />}
         </span>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

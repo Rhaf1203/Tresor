@@ -11,11 +11,15 @@ import {
 import { saveKits } from "./lib/kits";
 import { supabase } from "./lib/supabase";
 import { pullAllData, pullProfiles } from "./lib/sync";
-import { enqueueSync, startSyncQueue } from "./lib/syncQueue";
+import { enqueueSync, getSyncState, pullKeepingUnsynced, startSyncQueue } from "./lib/syncQueue";
+import { claimLocalVault, clearLocalVault } from "./lib/localVault";
+import { clearPreviews, removeLocalFiles } from "./lib/desktopFiles";
+import { closeWindow, minimizeWindow } from "./lib/windowControls";
+import { PDF_FILE, saveFile } from "./lib/saveFile";
 import SyncStatusIndicator from "./components/SyncStatusIndicator";
 import { checkForUpdate } from "./lib/updater";
 import { notifyExpiringDocuments, sendAppNotification } from "./lib/expiry";
-import { isExpiringWithin } from "./lib/dates";
+import { formatMediumDate, isExpiringWithin } from "./lib/dates";
 import { Theme, THEMES, LIGHT_THEMES, DARK_THEMES } from "./lib/themes";
 import { useDismiss } from "./lib/useDismiss";
 import { ThemeSwatch, ThemePicker } from "./components/ThemePicker";
@@ -78,12 +82,9 @@ import { useExpiryNotifications } from "./lib/useExpiryNotifications";
 import { useDocumentArrowNav } from "./lib/useDocumentArrowNav";
 import { useLongPress } from "./lib/useLongPress";
 import { docStatus, STATUS_BADGE, DocStatus } from "./lib/docStatus";
-import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile, remove } from "@tauri-apps/plugin-fs";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { invoke } from "@tauri-apps/api/core";
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
@@ -125,6 +126,8 @@ export default function App() {
   const [recovery, setRecovery] = useState(false);
   const [syncing, setSyncing]   = useState(false);
   const [syncProgress, setSyncProgress] = useState({ current: 0, total: 0 });
+  // Why signing out needs the user's attention, if it does
+  const [signOutPrompt, setSignOutPrompt] = useState<"unsynced" | "failed" | null>(null);
 
   useThemeEffect(theme);
 
@@ -201,22 +204,27 @@ export default function App() {
     return () => clearInterval(id);
   }, [authUser, syncing]);
 
-  // Pull all cloud data after login
+  // Pull all cloud data after login. Keyed on the id: Supabase re-emits
+  // SIGNED_IN with a new user object on every tab refocus, and re-syncing then
+  // would unmount the vault and discard whatever the user was typing.
   useEffect(() => {
     if (!authUser) return;
+    claimLocalVault(authUser.id);
     setSyncing(true);
     setSyncProgress({ current: 0, total: 0 });
-    pullAllData(authUser.id, (current, total) => setSyncProgress({ current, total }))
-      .then(cloudData => {
-        saveProfiles(cloudData.profiles);
-        for (const [pid, docs] of Object.entries(cloudData.documents)) saveDocs(docs, pid);
-        for (const [pid, flds] of Object.entries(cloudData.folders)) saveFolders(flds, pid);
-        for (const [pid, kts] of Object.entries(cloudData.kits)) saveKits(kts, pid);
-        setProfiles(cloudData.profiles.length > 0 ? cloudData.profiles : loadProfiles());
+    pullKeepingUnsynced(() => pullAllData(authUser.id, (current, total) => setSyncProgress({ current, total })))
+      .then(vault => {
+        saveProfiles(vault.profiles);
+        for (const { id } of vault.profiles) {
+          saveDocs(vault.documents[id] ?? [], id);
+          saveFolders(vault.folders[id] ?? [], id);
+          saveKits(vault.kits[id] ?? [], id);
+        }
+        setProfiles(vault.profiles);
       })
       .catch(() => { setProfiles(loadProfiles()); })
       .finally(() => setSyncing(false));
-  }, [authUser]);
+  }, [authUser?.id]);
 
   // Realtime: keep profiles in sync across devices
   useEffect(() => {
@@ -225,8 +233,8 @@ export default function App() {
     const ch = supabase
       .channel(`tresor-profiles-${uid}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "profiles", filter: `user_id=eq.${uid}` }, () => {
-        pullProfiles(uid)
-          .then(updated => { saveProfiles(updated); setProfiles(updated); })
+        pullKeepingUnsynced(async () => ({ profiles: await pullProfiles(uid) }))
+          .then(({ profiles: updated }) => { saveProfiles(updated); setProfiles(updated); })
           .catch(console.error);
       })
       .subscribe();
@@ -245,14 +253,32 @@ export default function App() {
     }
   }
 
-  function handleLock() {
+  // Stable identity: the auto-lock timer re-arms whenever this changes
+  const handleLock = useCallback(() => {
     setActiveProfileId(null);
     setEncKey(null);
+    void clearPreviews();
+  }, []);
+
+  async function signOut() {
+    setSignOutPrompt(null);
+    handleLock();
+    const { error } = await supabase.auth.signOut();
+    if (error) { setSignOutPrompt("failed"); return; }
+    clearLocalVault();
   }
 
-  async function handleLogout() {
+  function handleLogout() {
+    if (getSyncState().pending > 0) setSignOutPrompt("unsynced");
+    else void signOut();
+  }
+
+  async function handleAccountDeleted() {
+    await removeLocalFiles(loadProfiles().flatMap(p => loadDocuments(p.id)));
     handleLock();
     await supabase.auth.signOut();
+    clearLocalVault();
+    setAuthUser(null);
   }
 
   if (splash) return <SplashScreen onDone={() => setSplash(false)} />;
@@ -265,7 +291,7 @@ export default function App() {
   // Checking session
   if (authUser === undefined) {
     return (
-      <div className={cn("bg-background flex items-center justify-center", isTauri ? "h-[460px]" : "h-screen")}>
+      <div className={cn("bg-background flex items-center justify-center", isTauri ? "h-[460px]" : "h-dvh")}>
         <Cloud size={28} className="text-primary animate-pulse" />
       </div>
     );
@@ -276,7 +302,7 @@ export default function App() {
   // Syncing data from cloud
   if (syncing) {
     return (
-      <div className={cn("bg-background flex flex-col items-center justify-center gap-3 text-[13px]", isTauri ? "h-[460px]" : "h-screen")}>
+      <div className={cn("bg-background flex flex-col items-center justify-center gap-3 text-[13px]", isTauri ? "h-[460px]" : "h-dvh")}>
         <Cloud size={28} className="text-primary animate-pulse" />
         <p className="text-foreground font-medium">Syncing your vault…</p>
         {syncProgress.total > 0 && (
@@ -296,10 +322,22 @@ export default function App() {
           onSelect={handleSelectProfile}
           onProfilesChange={setProfiles}
           onLogout={handleLogout}
-          onAccountDeleted={handleLogout}
+          onAccountDeleted={handleAccountDeleted}
           userId={authUser.id}
           userEmail={authUser.email ?? ""}
         />
+        {signOutPrompt && (
+          <ConfirmModal
+            title="Sign Out"
+            body={signOutPrompt === "unsynced"
+              ? "Some changes haven't reached the cloud yet. If you sign out now they will be lost. This cannot be undone. Connect to the internet and wait for syncing to finish to keep them."
+              : "You're still signed in because the server couldn't be reached. Check your connection and try again."}
+            confirmLabel={signOutPrompt === "unsynced" ? "Sign out anyway" : "Try again"}
+            cancelLabel="Stay signed in"
+            onConfirm={() => void signOut()}
+            onCancel={() => setSignOutPrompt(null)}
+          />
+        )}
       </div>
     );
   }
@@ -320,7 +358,7 @@ export default function App() {
           supabase.auth.updateUser({ data: { tour_done: true } }).catch(() => {});
         }}
         onSwitchProfile={handleLock}
-        onAccountDeleted={handleLogout}
+        onAccountDeleted={handleAccountDeleted}
         onProfileUpdate={(p) => {
           setProfiles(updateProfile(p));
           enqueueSync({ kind: "pushProfile", profile: p, userId: authUser.id });
@@ -379,6 +417,10 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
   const [addToFolder, setAddToFolder]   = useState<string | null>(null);
   const [preloadedFiles, setPreloadedFiles] = useState<{ path: string; name: string; file?: File }[] | null>(null);
   const [viewDoc, setViewDoc]           = useState<Document | null>(null);
+  const [startEditing, setStartEditing] = useState(false);
+  const openDoc = (doc: Document, editing = false) => {
+    setActiveDoc(doc.id); setStartEditing(editing); setViewDoc(doc);
+  };
   const [peekDoc, setPeekDoc]           = useState<Document | null>(null);
   const [showBackup, setShowBackup]     = useState(false);
   const [showKits, setShowKits]         = useState(false);
@@ -430,8 +472,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     if (!pending) return;
     clearTimeout(pending.timer);
     pendingDeleteRef.current = null;
+    void removeLocalFiles(pending.data.docs);
     for (const doc of pending.data.docs) {
-      if (isTauri) remove(doc.filePath).catch(() => { /* file may already be gone */ });
       enqueueSync({ kind: "removeDocument", docId: doc.id, profileId: pid, userId, fileType: doc.fileType });
     }
     if (pending.data.folder) {
@@ -650,9 +692,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     setEditingName(false);
   }
 
-  async function minimize()         { try { await getCurrentWindow().minimize(); } catch { /* ignore */ } }
   async function toggleMaximize()   { try { isMaximized ? await getCurrentWindow().unmaximize() : await getCurrentWindow().maximize(); } catch { /* ignore */ } }
-  async function close()            { try { await invoke("quit_app"); } catch { /* ignore */ } }
 
   function log(action: Parameters<typeof appendLog>[1], docName: string) {
     const entry = appendLog(pid, action, docName, deviceLabel());
@@ -670,7 +710,6 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     setExpanded(p => new Set([...p, doc.folderId]));
     setActiveDoc(doc.id);
     log("added", doc.name);
-    setShowAddModal(false); setAddToFolder(null); setPreloadedFiles(null);
     enqueueSync({ kind: "pushDocument", doc, profileId: pid, userId });
   }
 
@@ -693,7 +732,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       e.preventDefault();
       if (batchMode) { toggleDocSelect(doc.id); }
       else if (PREVIEWABLE.has(doc.fileType.toLowerCase())) { setActiveDoc(doc.id); setPeekDoc(doc); }
-      else { setActiveDoc(doc.id); setViewDoc(doc); }
+      else { openDoc(doc); }
     }
     else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); handleDelete(doc.id); }
   }
@@ -702,7 +741,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     if (!selected.size) return;
     setConfirmDialog({
       title: "Delete Files",
-      body: `Delete ${selected.size} file${selected.size !== 1 ? "s" : ""}? This cannot be undone.`,
+      body: `Delete ${selected.size} file${selected.size !== 1 ? "s" : ""}? You can undo for a few seconds.`,
       confirmLabel: "Delete",
       onConfirm: () => {
         setIsDeleting(true);
@@ -725,7 +764,6 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
   }
 
   async function handleBatchExport() {
-    if (!isTauri) { setExportError("PDF export is only available in the desktop app."); return; }
     const docs = [...selected]
       .map(id => documents.find(d => d.id === id))
       .filter((d): d is Document => !!d && canMerge(d));
@@ -733,9 +771,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     setIsExporting(true);
     try {
       const bytes = await mergeDocumentsToPdf(docs, encKey);
-      const dest = await save({ defaultPath: "export.pdf", filters: [{ name: "PDF", extensions: ["pdf"] }] });
-      if (!dest) return;
-      await writeFile(dest, bytes);
+      if (!(await saveFile(bytes, "export.pdf", PDF_FILE))) return;
       log("exported", `${docs.length} files`);
     } catch {
       setExportError("Export failed. Make sure all selected files are still accessible.");
@@ -786,7 +822,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       return;
     }
     if (batchMode) { toggleDocSelect(doc.id); selectAnchorRef.current = doc.id; return; }
-    setActiveDoc(doc.id); setViewDoc(doc);
+    openDoc(doc);
   }
 
   // ── Drag a document onto a category to refile it ──
@@ -842,17 +878,17 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       {
         label: "Open",
         icon: <ExternalLink size={11} />,
-        action: () => { setViewDoc(doc); },
+        action: () => openDoc(doc),
       },
       ...(PREVIEWABLE.has(doc.fileType.toLowerCase()) ? [{
         label: "Preview",
         icon: <Eye size={11} />,
-        action: () => { setViewDoc(doc); },
+        action: () => { setActiveDoc(doc.id); setPeekDoc(doc); },
       }] : []),
       {
         label: "Edit",
         icon: <Pencil size={11} />,
-        action: () => { setViewDoc(doc); },
+        action: () => openDoc(doc, true),
       },
       { label: "", action: () => {}, separator: true },
       {
@@ -927,16 +963,16 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     return (
       <span className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0">
         <button
-          onClick={e => { e.stopPropagation(); setActiveDoc(doc.id); setViewDoc(doc); }}
-          aria-label={`Open ${doc.name}`} title="Open / edit"
-          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 bg-transparent border-none cursor-pointer"
+          onClick={e => { e.stopPropagation(); openDoc(doc, true); }}
+          aria-label={`Edit ${doc.name}`} title="Edit"
+          className="w-[26px] h-[26px] rounded flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 bg-transparent border-none cursor-pointer"
         >
           <Pencil size={12} />
         </button>
         <button
           onClick={e => { e.stopPropagation(); handleDelete(doc.id); }}
           aria-label={`Delete ${doc.name}`} title="Delete — undo available for 8 seconds"
-          className="w-6 h-6 rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 bg-transparent border-none cursor-pointer"
+          className="w-[26px] h-[26px] rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 bg-transparent border-none cursor-pointer"
         >
           <Trash2 size={12} />
         </button>
@@ -981,7 +1017,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           <TooltipContent side="top" className="text-xs">{doc.name}</TooltipContent>
         </Tooltip>
         <div className="flex items-center justify-between gap-1.5">
-          <Badge variant="outline" className="text-[9px] text-muted-foreground border-border/50 rounded-md px-1.5">{fileLabel(doc.fileType)}</Badge>
+          <Badge variant="outline" className={cn("text-[9px] border-border/50 rounded-md px-1.5", isSel ? "text-foreground" : "text-muted-foreground")}>{fileLabel(doc.fileType)}</Badge>
           {caption && <span className="text-[10px] text-muted-foreground truncate">{caption}</span>}
         </div>
       </div>
@@ -1085,9 +1121,9 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     </td>
                   )}
                   <td className="px-3 py-2 text-muted-foreground">{fileLabel(doc.fileType)}</td>
-                  <td className="px-3 py-2">{status ? <StatusBadge status={status} /> : <span className="text-muted-foreground/50">—</span>}</td>
+                  <td className="px-3 py-2">{status ? <StatusBadge status={status} /> : <span className="text-muted-foreground">—</span>}</td>
                   <td className="px-3 py-2 text-muted-foreground tabular-nums">
-                    {doc.expirationDate ? new Date(doc.expirationDate).toLocaleDateString() : "—"}
+                    {doc.expirationDate ? formatMediumDate(doc.expirationDate) : "—"}
                   </td>
                   <td className="px-2 py-1.5"><span className="flex justify-end">{docQuickActions(doc)}</span></td>
                 </tr>
@@ -1126,8 +1162,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       // viewport then scaled back up, so content grows but the frame still fits
       // the window and the Tools & Settings row stays on screen at every scale.
       style={isTauri
-        ? { height: "100vh" }
-        : { zoom, width: `calc(100vw / ${zoom})`, height: `calc(100vh / ${zoom})` }}
+        ? { height: "100dvh" }
+        : { zoom, width: `calc(100vw / ${zoom})`, height: `calc(100dvh / ${zoom})` }}
     >
 
       {/* Global drag-to-vault overlay */}
@@ -1156,11 +1192,11 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
             <span className="text-xs font-semibold text-primary tracking-wider">Tresor</span>
           </div>
           <div className="flex gap-0.5" style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
-            <WinBtn onClick={minimize} label="Minimize"><Minus size={10} /></WinBtn>
+            <WinBtn onClick={minimizeWindow} label="Minimize"><Minus size={10} /></WinBtn>
             <WinBtn onClick={toggleMaximize} label={isMaximized ? "Restore" : "Maximize"}>
               {isMaximized ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
             </WinBtn>
-            <WinBtn onClick={close} isClose label="Close"><X size={10} /></WinBtn>
+            <WinBtn onClick={closeWindow} isClose label="Close"><X size={10} /></WinBtn>
           </div>
         </div>
       )}
@@ -1217,7 +1253,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 ) : (
                   <button onClick={() => { setNameInput(profile.name); setEditingName(true); }}
                     aria-label="Edit profile name"
-                    className="bg-transparent border-none text-xl font-bold text-foreground cursor-pointer p-0 text-left truncate hover:text-primary transition-colors leading-tight"
+                    className="bg-transparent border-none text-xl font-bold text-foreground cursor-pointer p-0 touch:min-h-[44px] text-left truncate hover:text-primary transition-colors leading-tight"
                   >
                     {profile.name}
                   </button>
@@ -1232,7 +1268,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] font-semibold" style={{ color: profile.color }}>{pct}%</span>
-                  <span className="text-[10px] text-muted-foreground/50">·</span>
+                  <span className="text-[10px] text-muted-foreground">·</span>
                   <span className="text-[10px] text-muted-foreground">{attached}/{folders.length} categories filled</span>
                 </div>
               </div>
@@ -1242,15 +1278,15 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           {/* Health summary strip */}
           <div data-tour="tour-health" className="grid grid-cols-4 divide-x divide-border border-b border-border bg-card shrink-0">
             {([
-              { value: expiredCount,  label: "Expired",     cls: expiredCount > 0 ? "text-red-500" : "text-muted-foreground",     filter: "archive" as DocStatus },
-              { value: expiringCount, label: "Expiring",    cls: expiringCount > 0 ? "text-yellow-500" : "text-muted-foreground", filter: "warning" as DocStatus },
+              { value: expiredCount,  label: "Expired",     cls: expiredCount > 0 ? "text-red-800 dark:text-red-400" : "text-muted-foreground",     filter: "archive" as DocStatus },
+              { value: expiringCount, label: "Expiring",    cls: expiringCount > 0 ? "text-yellow-800 dark:text-yellow-400" : "text-muted-foreground", filter: "warning" as DocStatus },
               { value: missingCount,  label: "Not started", cls: "text-muted-foreground",                                          filter: null },
               { value: attached,      label: "Attached",    cls: attached > 0 ? "text-primary" : "text-muted-foreground",          filter: null },
             ]).map(({ value, label, cls, filter }) => {
               const inner = (
                 <>
                   <span className={cn("text-lg font-bold leading-none", cls)}>{value}</span>
-                  <span className="text-[9px] text-muted-foreground/60 uppercase tracking-widest">{label}</span>
+                  <span className="text-[9px] text-muted-foreground uppercase tracking-widest">{label}</span>
                 </>
               );
               // Expired / Expiring map 1:1 onto document status filters, so the
@@ -1308,7 +1344,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   className="h-7 pl-7 pr-7 text-xs bg-secondary border-border rounded-md"
                 />
                 {searchQuery && (
-                  <button onClick={() => setSearchQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-none p-0 flex items-center">
+                  <button onClick={() => setSearchQuery("")} aria-label="Clear search" className="tap absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-none p-0 flex items-center">
                     <X size={12} />
                   </button>
                 )}
@@ -1328,7 +1364,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                           aria-pressed={isOn}
                           className={cn(
                             "flex items-center justify-center gap-1.5 rounded-full border-0 bg-transparent transition-all cursor-pointer p-0",
-                            "touch:h-8 touch:px-2.5 touch:rounded-md touch:border",
+                            "touch:h-[44px] touch:px-2.5 touch:rounded-md touch:border",
                             isOn
                               ? "touch:border-primary/50 touch:bg-primary/10"
                               : "touch:border-border/60 touch:bg-secondary/40",
@@ -1417,17 +1453,17 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     const hasExpired  = docs.some(d => docStatus(d.expirationDate) === "archive");
                     const hasWarning  = docs.some(d => docStatus(d.expirationDate) === "warning");
 
-                    const iconCls = hasExpired ? "bg-red-500/15 text-red-500"
-                      : hasWarning ? "bg-yellow-500/15 text-yellow-500"
+                    const iconCls = hasExpired ? "bg-red-500/15 text-red-800 dark:text-red-400"
+                      : hasWarning ? "bg-yellow-500/15 text-yellow-800 dark:text-yellow-400"
                       : isFilled   ? "bg-primary/15 text-primary"
-                      : "bg-secondary text-muted-foreground/50";
+                      : "bg-secondary text-muted-foreground";
 
                     const subText = hasExpired ? "Document expired!"
                       : hasWarning ? "Expiring soon"
                       : isFilled   ? `${docs.length} file${docs.length !== 1 ? "s" : ""}`
                       : "Not started";
 
-                    const subCls = hasExpired ? "text-red-500" : hasWarning ? "text-yellow-500" : "text-muted-foreground";
+                    const subCls = hasExpired ? "text-red-800 dark:text-red-400" : hasWarning ? "text-yellow-800 dark:text-yellow-400" : "text-muted-foreground";
 
                     return (
                       <div key={folder.id}
@@ -1468,13 +1504,13 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                           </div>
 
                           {isFilled
-                            ? <CheckCircle2 size={15} className={cn("shrink-0", hasExpired ? "text-red-500" : hasWarning ? "text-yellow-500" : "text-primary")} />
+                            ? <CheckCircle2 size={15} className={cn("shrink-0", hasExpired ? "text-red-800 dark:text-red-400" : hasWarning ? "text-yellow-800 dark:text-yellow-400" : "text-primary")} />
                             : <div className="w-3.5 h-3.5 rounded-full border border-border/60 shrink-0" />}
 
                           <button
                             onClick={e => { e.stopPropagation(); openAddForFolder(folder.id); }}
                             aria-label={`Add file to ${folder.name}`}
-                            className="w-8 h-8 touch:w-9 touch:h-9 rounded-lg flex items-center justify-center border-none bg-transparent text-muted-foreground hover:text-primary hover:bg-primary/15 transition-colors shrink-0 cursor-pointer"
+                            className="w-8 h-8 touch:w-[44px] touch:h-[44px] rounded-lg flex items-center justify-center border-none bg-transparent text-muted-foreground hover:text-primary hover:bg-primary/15 transition-colors shrink-0 cursor-pointer"
                           >
                             <Plus size={14} />
                           </button>
@@ -1482,7 +1518,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                           <button
                             onClick={e => { e.stopPropagation(); handleDeleteFolder(folder.id, folder.name, docs.length); }}
                             aria-label={`Delete ${folder.name}`}
-                            className="w-8 h-8 touch:w-9 touch:h-9 rounded-lg flex items-center justify-center border-none bg-transparent text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 cursor-pointer"
+                            className="w-8 h-8 touch:w-[44px] touch:h-[44px] rounded-lg flex items-center justify-center border-none bg-transparent text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 cursor-pointer"
                             title="Delete folder"
                           >
                             <Trash2 size={13} />
@@ -1499,7 +1535,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                             "border-t border-dashed transition-all overflow-hidden",
                             isDragOver ? "border-primary/50 max-h-20" : "border-border/30 max-h-0",
                           )}>
-                            <div className="flex items-center justify-center gap-2 py-3 text-primary/70">
+                            <div className="flex items-center justify-center gap-2 py-3 text-primary">
                               <UploadCloud size={15} />
                               <span className="text-xs font-medium">Drop file here</span>
                             </div>
@@ -1509,7 +1545,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                         {/* Static empty hint (always visible for empty folders) */}
                         {!isFilled && !isDragOver && (
                           <div className="border-t border-dashed border-border/40 px-4 py-3">
-                            <div className="flex items-center gap-2 text-muted-foreground/55">
+                            <div className="flex items-center gap-2 text-muted-foreground">
                               <UploadCloud size={13} />
                               <span className="text-[10px]">Drag a file here or press <kbd className="text-[9px] px-1 py-0.5 rounded bg-secondary border border-border/60">+</kbd> to add</span>
                             </div>
@@ -1570,7 +1606,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           ) : (
             <div className="h-[22px] flex items-center justify-between px-3 bg-background border-t border-border shrink-0">
               <span className="text-[11px] text-muted-foreground">{attached} / {folders.length} attached</span>
-              <span className="text-[10px] font-medium text-primary/60 tracking-widest">Tresor</span>
+              <span className="text-[10px] font-medium text-primary tracking-widest">Tresor</span>
             </div>
           )}
         </>
@@ -1638,7 +1674,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 ) : (
                   <button onClick={() => { setNameInput(profile.name); setEditingName(true); }}
                     aria-label="Edit profile name" title="Rename profile"
-                    className="bg-transparent border-none text-sm font-semibold text-foreground cursor-pointer p-0 text-left truncate hover:text-primary transition-colors leading-tight block max-w-full"
+                    className="bg-transparent border-none text-sm font-semibold text-foreground cursor-pointer p-0 touch:min-h-[44px] text-left truncate hover:text-primary transition-colors leading-tight block max-w-full"
                   >
                     {profile.name}
                   </button>
@@ -1660,21 +1696,21 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
               onClick={() => { setView("all"); setSidebarOpen(false); }}
               aria-current={view === "all" ? "page" : undefined}
               className={cn(
-                "flex w-full items-center gap-2.5 h-9 touch:h-11 px-2 rounded-lg text-left text-xs transition-colors cursor-pointer border-none",
+                "flex w-full items-center gap-2.5 h-9 touch:h-[44px] px-2 rounded-lg text-left text-xs transition-colors cursor-pointer border-none",
                 view === "all" ? "bg-primary/15 text-primary font-semibold" : "bg-transparent text-foreground hover:bg-secondary",
               )}
             >
               <LayoutGrid size={15} className="shrink-0" />
               <span className="flex-1 truncate">All Documents</span>
-              <span className={cn("text-[10px] tabular-nums", view === "all" ? "text-primary/80" : "text-muted-foreground/70")}>{documents.length}</span>
+              <span className={cn("text-[10px] tabular-nums", view === "all" ? "text-primary" : "text-muted-foreground")}>{documents.length}</span>
             </button>
 
             <div className="flex items-center justify-between px-2 pt-3 pb-1">
-              <p className="text-[9px] font-semibold tracking-widest text-muted-foreground/70 uppercase select-none">Categories</p>
+              <p className="text-[9px] font-semibold tracking-widest text-muted-foreground uppercase select-none">Categories</p>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button onClick={() => setShowNewCategory(true)} aria-label="Add custom category"
-                    className="w-5 h-5 touch:w-8 touch:h-8 rounded flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 bg-transparent border-none cursor-pointer transition-colors">
+                    className="w-5 h-5 touch:w-[44px] touch:h-[44px] rounded flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 bg-transparent border-none cursor-pointer transition-colors">
                     <FolderPlus size={12} />
                   </button>
                 </TooltipTrigger>
@@ -1707,7 +1743,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     onDrop={e => handleFolderDrop(e, folder.id)}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "flex w-full items-center gap-2.5 h-9 touch:h-11 px-2 rounded-lg text-left text-xs transition-colors cursor-pointer border",
+                      "flex w-full items-center gap-2.5 h-9 touch:h-[44px] px-2 rounded-lg text-left text-xs transition-colors cursor-pointer border",
                       isDragOver ? "border-primary/60 bg-primary/10 text-primary"
                         : isActive ? "border-transparent bg-primary/15 text-primary font-semibold"
                         : cn("border-transparent bg-transparent hover:bg-secondary", docs.length === 0 ? "text-muted-foreground" : "text-foreground"),
@@ -1720,7 +1756,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     )}
                     <span className={cn(
                       "text-[10px] tabular-nums shrink-0 transition-opacity group-hover:opacity-0",
-                      isActive ? "text-primary/80" : "text-muted-foreground/70",
+                      isActive ? "text-primary" : "text-muted-foreground",
                     )}>
                       {docs.length || "–"}
                     </span>
@@ -1728,7 +1764,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   <button
                     onClick={() => handleDeleteFolder(folder.id, folder.name, docs.length)}
                     aria-label={`Delete ${folder.name}`} title={`Delete ${folder.name}`}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 touch:w-9 touch:h-9 rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -1781,7 +1817,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button size="sm" variant={batchMode ? "default" : "outline"}
-                    className="h-8 touch:h-10 text-xs gap-1.5 px-2.5 border-border shrink-0"
+                    className="h-8 touch:h-[44px] text-xs gap-1.5 px-2.5 border-border shrink-0"
                     onClick={() => { setBatchMode(b => !b); setSelected(new Set()); }} aria-pressed={batchMode}>
                     {batchMode ? <CheckSquare size={13} /> : <Square size={13} />} Select
                   </Button>
@@ -1790,7 +1826,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button size="sm" data-tour="tour-add" className="h-8 touch:h-10 text-xs gap-1.5 px-3 shrink-0"
+                  <Button size="sm" data-tour="tour-add" className="hidden sm:inline-flex h-8 text-xs gap-1.5 px-3 shrink-0"
                     onClick={openAdd}>
                     <Plus size={14} /> Add Document
                   </Button>
@@ -1804,11 +1840,11 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                 <Input ref={searchRef} type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
                   placeholder={isTauri ? "Search name, tag, or document number… (Ctrl+F)" : "Search name, tag, or document number… ( / )"}
-                  className="h-8 touch:h-10 pl-8 pr-7 text-xs bg-secondary border-border rounded-lg"
+                  className="h-8 touch:h-[44px] pl-8 pr-7 text-xs bg-secondary border-border rounded-lg"
                 />
                 {searchQuery && (
                   <button onClick={() => setSearchQuery("")} aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-none p-0 flex items-center">
+                    className="tap absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer bg-transparent border-none p-0 flex items-center">
                     <X size={12} />
                   </button>
                 )}
@@ -1816,9 +1852,9 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
               {/* Status filters double as live counts */}
               {([
-                { id: "active"  as DocStatus, label: "Active",   count: activeCount,   dot: "bg-green-500",  on: "bg-green-500/15 border-green-500/40 text-green-600 dark:text-green-400" },
-                { id: "warning" as DocStatus, label: "Expiring", count: expiringCount, dot: "bg-yellow-500", on: "bg-yellow-500/15 border-yellow-500/40 text-yellow-600 dark:text-yellow-400" },
-                { id: "archive" as DocStatus, label: "Expired",  count: expiredCount,  dot: "bg-red-500",    on: "bg-red-500/15 border-red-500/40 text-red-600 dark:text-red-400" },
+                { id: "active"  as DocStatus, label: "Active",   count: activeCount,   dot: "bg-green-500",  on: "bg-green-500/15 border-green-500/40 text-green-800 dark:text-green-400" },
+                { id: "warning" as DocStatus, label: "Expiring", count: expiringCount, dot: "bg-yellow-500", on: "bg-yellow-500/15 border-yellow-500/40 text-yellow-800 dark:text-yellow-400" },
+                { id: "archive" as DocStatus, label: "Expired",  count: expiredCount,  dot: "bg-red-500",    on: "bg-red-500/15 border-red-500/40 text-red-800 dark:text-red-400" },
               ]).map(({ id, label, count, dot, on }) => {
                 const isOn = statusFilter === id;
                 return (
@@ -1827,13 +1863,13 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                       <button onClick={() => setStatusFilter(f => f === id ? null : id)}
                         aria-pressed={isOn} aria-label={`Filter: ${label}`}
                         className={cn(
-                          "flex items-center gap-1.5 h-8 touch:h-10 px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer",
+                          "flex items-center gap-1.5 h-8 touch:h-[44px] px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer",
                           isOn ? on : "border-border/70 bg-transparent text-muted-foreground hover:bg-secondary",
                         )}
                       >
                         <span aria-hidden="true" className={cn("w-2 h-2 rounded-full", dot, !isOn && "opacity-60")} />
                         {label}
-                        <span className="tabular-nums opacity-70">{count}</span>
+                        <span className="tabular-nums">{count}</span>
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="text-[10px]">
@@ -1846,7 +1882,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
               <Select value={serializeSort(docSort)} onValueChange={v => setDocSort(parseSort(v))}>
                 <SelectTrigger size="sm" aria-label={`Sort: ${docSortLabel(docSort)}`}
-                  className="h-8 touch:h-10 w-[148px] text-xs rounded-lg border-border bg-transparent shadow-none gap-1.5">
+                  className="h-8 touch:h-[44px] w-[148px] text-xs rounded-lg border-border bg-transparent shadow-none gap-1.5">
                   <ArrowUpDown size={12} className="text-muted-foreground shrink-0" />
                   <span className="truncate">{docSortLabel(docSort)}</span>
                 </SelectTrigger>
@@ -1886,13 +1922,13 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 </div>
                 {searchResults.length === 0 ? (
                   <div className="flex flex-col items-center gap-2 px-2 py-10 text-center">
-                    <Search size={20} className="text-muted-foreground/50" />
+                    <Search size={20} className="text-muted-foreground" />
                     <p className="text-xs text-muted-foreground">
                       {searchQuery.trim()
                         ? `No documents match “${searchQuery.trim()}”${statusFilter ? " with this status" : ""}.`
                         : `No ${STATUS_BADGE[statusFilter!].label.toLowerCase()} documents.`}
                     </p>
-                    <p className="text-[11px] text-muted-foreground/70">Try a different name, tag, or document number.</p>
+                    <p className="text-[11px] text-muted-foreground">Try a different name, tag, or document number.</p>
                   </div>
                 ) : layout === "table" ? renderDocTable(searchResults, true)
                   : layout === "timeline" ? renderTimeline(searchResults, true)
@@ -1923,7 +1959,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 : categories.filter(c => c.docs.length > 0).map(({ folder, docs, Icon }) => (
                   <section key={folder.id}>
                     <button onClick={() => setView(folder.id)} aria-label={`Open ${folder.name}`}
-                      className="group flex items-center gap-2 pb-1.5 bg-transparent border-none cursor-pointer text-left w-full">
+                      className="group flex items-center gap-2 pb-1.5 touch:min-h-[44px] bg-transparent border-none cursor-pointer text-left w-full">
                       <Icon size={14} className="text-primary shrink-0" />
                       <span className="text-xs font-semibold text-foreground">{folder.name}</span>
                       <span className="text-[10px] text-muted-foreground tabular-nums">{docs.length}</span>
@@ -1960,7 +1996,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                           >
                             <Icon size={layout === "cards" ? 18 : 14} className="shrink-0" />
                             <span className={cn("text-[11px] font-medium leading-tight", layout !== "cards" && "flex-1 truncate")}>{folder.name}</span>
-                            <span className="text-[9px] opacity-70 flex items-center gap-1 shrink-0"><Plus size={9} /> Add or drop a file</span>
+                            <span className="text-[9px] flex items-center gap-1 shrink-0"><Plus size={9} /> Add or drop a file</span>
                           </button>
                         );
                       })}
@@ -1978,7 +2014,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           {/* ── Mobile add button — thumb-reachable on small screens ── */}
           {!batchMode && (
             <button
-              onClick={openAdd} aria-label="Add a document"
+              onClick={openAdd} aria-label="Add a document" data-tour="tour-add"
               className="sm:hidden absolute bottom-4 right-4 z-30 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-xl shadow-black/25 flex items-center justify-center cursor-pointer border-none active:scale-95 transition-transform"
             >
               <Plus size={24} />
@@ -2026,14 +2062,14 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       )}
       {viewDoc && (
         <DocumentDetailModal
-          doc={viewDoc} folders={folders} profileId={pid} encKey={encKey}
+          doc={viewDoc} folders={folders} profileId={pid} encKey={encKey} startEditing={startEditing}
           onClose={() => setViewDoc(null)}
           onUpdate={handleUpdate}
           onDelete={async id => { await handleDelete(id); setViewDoc(null); }}
         />
       )}
       {peekDoc && <PreviewModal doc={peekDoc} encKey={encKey} onClose={() => setPeekDoc(null)} />}
-      {showBackup && <BackupModal onClose={() => setShowBackup(false)} />}
+      {showBackup && <BackupModal userId={userId} onClose={() => setShowBackup(false)} />}
       {showKits && (
         <KitsModal
           profileId={pid}
@@ -2066,6 +2102,10 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
         <AccountModal
           userId={userId}
           userEmail={userEmail}
+          autoLock={{
+            minutes: profile.autoLockMinutes ?? 5,
+            onChange: autoLockMinutes => onProfileUpdate({ ...profile, autoLockMinutes }),
+          }}
           onClose={() => setShowAccount(false)}
           onDeleted={() => { setShowAccount(false); onAccountDeleted(); }}
           onPrivacyPolicy={() => { setShowAccount(false); setShowPrivacy(true); }}
@@ -2103,7 +2143,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           <button
             onClick={commitPendingDelete}
             aria-label="Dismiss"
-            className="text-muted-foreground hover:text-foreground bg-transparent border-none cursor-pointer p-0 flex items-center"
+            className="relative tap text-muted-foreground hover:text-foreground bg-transparent border-none cursor-pointer p-0 flex items-center"
           >
             <X size={11} />
           </button>
@@ -2128,8 +2168,8 @@ function OfflineBanner() {
   if (!offline) return null;
   return (
     <div role="status" className="px-3 py-1.5 bg-yellow-500/10 border-b border-yellow-500/30 flex items-center gap-2 shrink-0">
-      <WifiOff size={11} className="text-yellow-500 shrink-0" />
-      <span className="text-[11px] text-yellow-600 dark:text-yellow-400">
+      <WifiOff size={11} className="text-yellow-800 dark:text-yellow-400 shrink-0" />
+      <span className="text-[11px] text-yellow-800 dark:text-yellow-400">
         Offline — changes are saved locally and will sync when you reconnect.
       </span>
     </div>
@@ -2204,7 +2244,7 @@ function WinBtn({ children, onClick, isClose, label }: { children: React.ReactNo
 function ToolRow({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
     <button onClick={onClick}
-      className="flex items-center gap-2.5 w-full h-8 touch:h-11 px-2.5 rounded-lg text-xs text-foreground/80 hover:bg-secondary hover:text-foreground bg-transparent border-none cursor-pointer transition-colors"
+      className="flex items-center gap-2.5 w-full h-8 touch:h-[44px] px-2.5 rounded-lg text-xs text-foreground/80 hover:bg-secondary hover:text-foreground bg-transparent border-none cursor-pointer transition-colors"
     >
       <span className="shrink-0 text-muted-foreground flex items-center">{icon}</span>
       <span className="flex-1 text-left truncate">{label}</span>
@@ -2215,8 +2255,8 @@ function ToolRow({ icon, label, onClick }: { icon: React.ReactNode; label: strin
 function UrgentBanner({ docs, onDismiss, className }: { docs: Document[]; onDismiss: () => void; className?: string }) {
   return (
     <div className={cn("px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center gap-2 shrink-0", className)}>
-      <AlertTriangle size={12} className="text-red-500 shrink-0" />
-      <span className="text-[11px] text-red-400 flex-1 min-w-0 truncate">
+      <AlertTriangle size={12} className="text-red-800 dark:text-red-400 shrink-0" />
+      <span className="text-[11px] text-red-800 dark:text-red-400 flex-1 min-w-0 truncate">
         {docs.length === 1
           ? `"${docs[0].name}" expires within 7 days`
           : `${docs.length} documents expire within 7 days`}
@@ -2224,7 +2264,7 @@ function UrgentBanner({ docs, onDismiss, className }: { docs: Document[]; onDism
       <button
         onClick={onDismiss}
         aria-label="Dismiss expiration warning"
-        className="text-red-400/60 hover:text-red-400 bg-transparent border-none p-0 cursor-pointer flex items-center shrink-0"
+        className="relative tap text-red-800 dark:text-red-400 hover:text-red-400 bg-transparent border-none p-0 cursor-pointer flex items-center shrink-0"
       >
         <X size={11} />
       </button>
@@ -2237,7 +2277,7 @@ function ExportErrorBanner({ message, onDismiss, className }: { message: string;
     <div className={cn("px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/30 flex items-center gap-2 shrink-0", className)}>
       <AlertTriangle size={12} className="text-destructive shrink-0" />
       <span className="text-[11px] text-destructive flex-1">{message}</span>
-      <button onClick={onDismiss} aria-label="Dismiss error" className="text-destructive/60 hover:text-destructive bg-transparent border-none p-0 cursor-pointer flex items-center shrink-0">
+      <button onClick={onDismiss} aria-label="Dismiss error" className="relative tap text-destructive hover:text-destructive bg-transparent border-none p-0 cursor-pointer flex items-center shrink-0">
         <X size={11} />
       </button>
     </div>
@@ -2252,7 +2292,7 @@ function ZoomControl({ zoom, onZoom, onReset }: { zoom: number; onZoom: (dir: 1 
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => onZoom(-1)} disabled={zoom <= ZOOM_MIN}
-            aria-label="Zoom out (Ctrl -)" className="h-6 w-6 touch:h-8 touch:w-8 text-foreground/40 hover:text-primary hover:bg-white/5 disabled:opacity-30">
+            aria-label="Zoom out (Ctrl -)" className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5 disabled:opacity-30">
             <Minus size={13} />
           </Button>
         </TooltipTrigger>
@@ -2261,7 +2301,7 @@ function ZoomControl({ zoom, onZoom, onReset }: { zoom: number; onZoom: (dir: 1 
       <Tooltip>
         <TooltipTrigger asChild>
           <button onClick={onReset} aria-label={`View scale ${zoomLabel(zoom)} — click to reset to 100%`}
-            className="text-[10px] tabular-nums text-muted-foreground hover:text-foreground min-w-[2.75rem] px-1 py-0 text-center bg-transparent border-none cursor-pointer shrink-0">
+            className="text-[10px] tabular-nums text-muted-foreground hover:text-foreground min-w-[2.75rem] touch:min-h-[44px] px-1 py-0 text-center bg-transparent border-none cursor-pointer shrink-0">
             {zoomLabel(zoom)}
           </button>
         </TooltipTrigger>
@@ -2270,7 +2310,7 @@ function ZoomControl({ zoom, onZoom, onReset }: { zoom: number; onZoom: (dir: 1 
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => onZoom(1)} disabled={zoom >= ZOOM_MAX}
-            aria-label="Zoom in (Ctrl +)" className="h-6 w-6 touch:h-8 touch:w-8 text-foreground/40 hover:text-primary hover:bg-white/5 disabled:opacity-30">
+            aria-label="Zoom in (Ctrl +)" className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5 disabled:opacity-30">
             <Plus size={13} />
           </Button>
         </TooltipTrigger>
@@ -2284,7 +2324,7 @@ function IconBtn({ children, onClick, tooltip }: { children: React.ReactNode; on
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" onClick={onClick} aria-label={tooltip} className="h-6 w-6 touch:h-8 touch:w-8 text-foreground/40 hover:text-primary hover:bg-white/5">
+        <Button variant="ghost" size="icon" onClick={onClick} aria-label={tooltip} className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5">
           {children}
         </Button>
       </TooltipTrigger>
@@ -2315,7 +2355,7 @@ function ToolsMenu({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, o
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label="Tools and settings"
-        className="flex items-center gap-2.5 w-full h-8 touch:h-11 px-2.5 rounded-lg text-xs text-foreground/80 hover:bg-secondary hover:text-foreground bg-transparent border-none cursor-pointer transition-colors"
+        className="flex items-center gap-2.5 w-full h-8 touch:h-[44px] px-2.5 rounded-lg text-xs text-foreground/80 hover:bg-secondary hover:text-foreground bg-transparent border-none cursor-pointer transition-colors"
       >
         <Settings size={14} className="shrink-0 text-muted-foreground" />
         <span className="flex-1 text-left truncate">Tools & Settings</span>
@@ -2324,14 +2364,14 @@ function ToolsMenu({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, o
 
       {open && (
         <div className="absolute left-0 bottom-full mb-1 w-[238px] bg-popover border border-border rounded-xl shadow-xl shadow-black/20 p-1.5 z-50">
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Tools</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Tools</p>
           {tools.map(({ icon, label, action }) => (
             <ToolRow key={label} icon={icon} label={label} onClick={() => { setOpen(false); action(); }} />
           ))}
 
           <div className="my-1.5 h-px bg-border/60 mx-2" />
 
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pb-1 select-none">Layout</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pb-1 select-none">Layout</p>
           <div className="flex gap-1 px-2 pb-2" role="group" aria-label="Vault layout">
             {LAYOUTS.map(({ id, label, desc }) => {
               const Icon = LAYOUT_ICONS[id];
@@ -2343,7 +2383,7 @@ function ToolsMenu({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, o
                       onClick={() => onLayoutChange(id)}
                       aria-pressed={active} aria-label={`Layout: ${label}`}
                       className={cn(
-                        "flex-1 h-9 touch:h-11 rounded-lg flex items-center justify-center border cursor-pointer transition-colors",
+                        "flex-1 h-9 touch:h-[44px] rounded-lg flex items-center justify-center border cursor-pointer transition-colors",
                         active
                           ? "border-primary/50 bg-primary/15 text-primary"
                           : "border-border/60 bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -2358,12 +2398,12 @@ function ToolsMenu({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, o
             })}
           </div>
 
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pb-1 select-none">View scale</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pb-1 select-none">View scale</p>
           <div className="flex items-center justify-between px-2 pb-2">
             <ZoomControl zoom={zoom} onZoom={onZoom} onReset={onZoomReset} />
           </div>
 
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pb-1 select-none">Theme</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pb-1 select-none">Theme</p>
           <div className="flex flex-col gap-1.5 px-2 pb-1.5">
             <div className="flex gap-1.5" role="group" aria-label="Light themes">
               {LIGHT_THEMES.map(t => <ThemeSwatch key={t} t={t} active={theme === t} onPick={onThemeChange} />)}
@@ -2392,7 +2432,7 @@ function LayoutPicker({ layout, onLayoutChange }: { layout: VaultLayout; onLayou
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => setOpen(o => !o)}
             aria-label={`Layout: ${current.label}`} aria-expanded={open}
-            className="h-6 w-6 touch:h-8 touch:w-8 text-foreground/40 hover:text-primary hover:bg-white/5">
+            className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5">
             <CurrentIcon size={14} />
           </Button>
         </TooltipTrigger>
@@ -2401,7 +2441,7 @@ function LayoutPicker({ layout, onLayoutChange }: { layout: VaultLayout; onLayou
 
       {open && (
         <div className="absolute right-0 top-7 w-[210px] bg-popover border border-border rounded-xl shadow-xl shadow-black/20 p-1.5 flex flex-col gap-0 z-50">
-          <p className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Vault layout</p>
+          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Vault layout</p>
           {LAYOUTS.map(({ id, label, desc }) => {
             const Icon = LAYOUT_ICONS[id];
             const active = layout === id;
@@ -2417,7 +2457,7 @@ function LayoutPicker({ layout, onLayoutChange }: { layout: VaultLayout; onLayou
                 <Icon size={15} className="shrink-0" />
                 <span className="flex-1 min-w-0">
                   <span className="block text-xs font-medium leading-tight">{label}</span>
-                  <span className={cn("block text-[10px] leading-tight", active ? "text-primary/70" : "text-muted-foreground")}>{desc}</span>
+                  <span className={cn("block text-[10px] leading-tight", active ? "text-primary" : "text-muted-foreground")}>{desc}</span>
                 </span>
                 {active && <Check size={11} className="shrink-0 opacity-70" />}
               </button>

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Document, Folder } from "../types";
 import { supabase } from "../lib/supabase";
 import { encryptBytes } from "../lib/crypto";
+import { ensureFilesDir } from "../lib/sync";
 import { assertFileContentMatches, FileValidationError } from "../lib/fileType";
 import { isTauri, supportsCameraCapture } from "../lib/env";
 import { parseDocumentHints } from "../lib/docParse";
@@ -77,17 +78,29 @@ async function readDocumentText(pf: PickedFile, ext: string): Promise<string | n
 const ALLOWED_EXTENSIONS = new Set(["pdf","jpg","jpeg","png","doc","docx","xls","xlsx","txt"]);
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
 
+/** Why these files can't be added, or "" if they all can. */
+function rejectReason(files: PickedFile[]): string {
+  const badType = files.find(f => !ALLOWED_EXTENSIONS.has(f.name.split(".").pop()?.toLowerCase() ?? ""));
+  if (badType) return `"${badType.name}" is not a supported file type. Allowed: PDF, JPG, PNG, DOC, XLS, TXT.`;
+  const tooBig = files.find(f => f.file && f.file.size > MAX_FILE_SIZE);
+  if (tooBig) return `"${tooBig.name}" exceeds the 50 MB limit.`;
+  return "";
+}
+
+const baseName = (fileName: string) => fileName.replace(/\.[^.]+$/, "");
+
 export default function AddDocumentModal({ folders, defaultFolderId, preloadedFiles, encKey, userId, profileId, onAdd, onClose }: Props) {
-  const [step, setStep]               = useState<"pick" | "details">(() => preloadedFiles?.length ? "details" : "pick");
-  const [pickedFiles, setPickedFiles] = useState<PickedFile[]>(() => preloadedFiles ?? []);
-  const [name, setName]               = useState(() => preloadedFiles?.length === 1 ? preloadedFiles[0].name.replace(/\.[^.]+$/, "") : "");
+  // Files dropped on a category arrive preloaded and must pass the same checks
+  const [error, setError]             = useState(() => rejectReason(preloadedFiles ?? []));
+  const [pickedFiles, setPickedFiles] = useState<PickedFile[]>(() => error ? [] : preloadedFiles ?? []);
+  const [step, setStep]               = useState<"pick" | "details">(() => pickedFiles.length ? "details" : "pick");
+  const [name, setName]               = useState(() => pickedFiles.length === 1 ? baseName(pickedFiles[0].name) : "");
   const [folderId, setFolderId]       = useState(defaultFolderId ?? folders[0]?.id ?? "");
   const [tags, setTags]               = useState("");
   const [notes, setNotes]             = useState("");
   const [docNumber, setDocNumber]     = useState("");
   const [expirationDate, setExpirationDate] = useState("");
   const [saving, setSaving]           = useState(false);
-  const [error, setError]             = useState("");
   const [scanStatus, setScanStatus]   = useState<"idle" | "scanning" | "filled" | "none">("idle");
   const [dragging, setDragging]       = useState(false);
   const draggingRef                   = useRef(false);
@@ -144,19 +157,11 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
   }, [step]); // pickedFiles is settled before step flips to "details"
 
   function processFiles(files: PickedFile[]) {
-    const badType = files.find(f => !ALLOWED_EXTENSIONS.has(f.name.split(".").pop()?.toLowerCase() ?? ""));
-    if (badType) {
-      setError(`"${badType.name}" is not a supported file type. Allowed: PDF, JPG, PNG, DOC, XLS, TXT.`);
-      return;
-    }
-    const tooBig = files.find(f => f.file && f.file.size > MAX_FILE_SIZE);
-    if (tooBig) {
-      setError(`"${tooBig.name}" exceeds the 50 MB limit.`);
-      return;
-    }
+    const reason = rejectReason(files);
+    setError(reason);
+    if (reason) return;
     setPickedFiles(files);
-    if (files.length === 1) setName(files[0].name.replace(/\.[^.]+$/, ""));
-    else setName("");
+    setName(files.length === 1 ? baseName(files[0].name) : "");
     setStep("details");
   }
 
@@ -206,16 +211,18 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
     assertFileContentMatches(bytes, pf.name, ext);
 
     if (encKey) {
-      await writeFile(destPath + ".tmp", bytes);
-      await invoke<void>("encrypt_file", { srcPath: destPath + ".tmp", destPath, keyHex: encKey });
-      try { await remove(destPath + ".tmp"); } catch { /* ignore */ }
+      // The readable copy must go even when encryption fails
+      try {
+        await writeFile(destPath + ".tmp", bytes);
+        await invoke<void>("encrypt_file", { srcPath: destPath + ".tmp", destPath, keyHex: encKey });
+      } finally {
+        await remove(destPath + ".tmp").catch(() => { /* never written */ });
+      }
     } else {
       await writeFile(destPath, bytes);
     }
 
-    const displayName = pickedFiles.length === 1
-      ? (name.trim() || pf.name.replace(/\.[^.]+$/, ""))
-      : pf.name.replace(/\.[^.]+$/, "");
+    const displayName = (pickedFiles.length === 1 && name.trim()) || baseName(pf.name);
 
     return {
       id, name: displayName, folderId,
@@ -245,9 +252,7 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
     const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(sp, bytes, { upsert: true });
     if (uploadErr) throw uploadErr;
 
-    const displayName = pickedFiles.length === 1
-      ? (name.trim() || pf.name.replace(/\.[^.]+$/, ""))
-      : pf.name.replace(/\.[^.]+$/, "");
+    const displayName = (pickedFiles.length === 1 && name.trim()) || baseName(pf.name);
 
     return {
       id, name: displayName, folderId,
@@ -265,38 +270,45 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
     if (pickedFiles.length === 1 && !name.trim()) { setError("Name is required."); return; }
     if (!folderId) { setError("Select a folder."); return; }
     setSaving(true); setError("");
-    try {
-      if (isTauri) {
-        const { appDataDir, join } = await import("@tauri-apps/api/path");
-        const { exists, mkdir } = await import("@tauri-apps/plugin-fs");
-        const dataDir  = await appDataDir();
-        const filesDir = await join(dataDir, "files");
-        if (!(await exists(filesDir))) await mkdir(filesDir, { recursive: true });
-        for (const pf of pickedFiles) { onAdd(await saveOneFileTauri(pf, filesDir)); }
-      } else {
-        for (const pf of pickedFiles) { onAdd(await saveOneFileWeb(pf)); }
+    const failed: PickedFile[] = [];
+    const invalid: string[] = [];
+    for (const pf of pickedFiles) {
+      try {
+        onAdd(isTauri ? await saveOneFileTauri(pf, await ensureFilesDir()) : await saveOneFileWeb(pf));
+      } catch (e) {
+        failed.push(pf);
+        if (e instanceof FileValidationError) invalid.push(e.message);
       }
-    } catch (e) {
-      setError(e instanceof FileValidationError
-        ? e.message
-        : isTauri
-          ? "Could not save the file. Make sure it is not open in another app and try again."
-          : "Could not upload the file. Check your connection and try again.");
-    } finally {
-      setSaving(false);
     }
+    if (failed.length === 0) { onClose(); return; }
+
+    // Keep only what failed, so "Save" retries exactly those files
+    setPickedFiles(failed);
+    if (failed.length === 1 && pickedFiles.length > 1) setName(baseName(failed[0].name));
+    setError([
+      pickedFiles.length > 1 && `Saved ${pickedFiles.length - failed.length} of ${pickedFiles.length} files. Not saved: ${failed.map(f => `"${f.name}"`).join(", ")}.`,
+      ...invalid,
+      invalid.length < failed.length && (isTauri
+        ? "Make sure the file is not open in another app, then try again."
+        : "The upload didn't go through. Check your connection and try again."),
+    ].filter(Boolean).join(" "));
+    setSaving(false);
   }
 
+  const errorNote = error && (
+    <p role="alert" className="text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-sm">{error}</p>
+  );
+
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="w-[380px] max-w-[380px] p-0 gap-0 bg-card border-border">
-        <DialogHeader className="px-4 py-3 border-b border-border">
+    <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
+      <DialogContent className="w-[380px] max-w-[calc(100vw-1rem)] p-0 gap-0 bg-card border-border flex flex-col max-h-[88dvh]">
+        <DialogHeader className="pl-4 pr-12 py-3 border-b border-border">
           <DialogTitle className="text-sm font-semibold text-foreground">
             {step === "pick" ? "Add File" : pickedFiles.length > 1 ? `Add ${pickedFiles.length} Files` : "File Details"}
           </DialogTitle>
         </DialogHeader>
 
-        <div className="p-4">
+        <div className="p-4 overflow-y-auto">
           {step === "pick" ? (
             <div className="flex flex-col gap-3 py-2">
               {/* Hidden browser file input (web only) */}
@@ -341,24 +353,24 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                       : "border-border/50 hover:border-primary/50 hover:bg-secondary/40 text-muted-foreground",
                 )}
               >
-                <UploadCloud size={32} className={cn("transition-colors", dragging ? "text-primary" : "text-muted-foreground/50")} />
+                <UploadCloud size={32} className={cn("transition-colors", dragging ? "text-primary" : "text-muted-foreground")} />
                 <div className="text-center flex flex-col items-center gap-2">
                   <p className="text-sm font-medium text-foreground">
                     {dragging ? "Drop files here" : "Drag & drop your files"}
                   </p>
                   <div className="flex flex-wrap gap-1.5 justify-center">
                     {[
-                      { label: "PDF",  cls: "text-red-400 border-red-400/30 bg-red-400/8" },
-                      { label: "JPG",  cls: "text-yellow-400 border-yellow-400/30 bg-yellow-400/8" },
-                      { label: "PNG",  cls: "text-blue-400 border-blue-400/30 bg-blue-400/8" },
-                      { label: "DOC",  cls: "text-blue-500 border-blue-500/30 bg-blue-500/8" },
-                      { label: "XLS",  cls: "text-green-500 border-green-500/30 bg-green-500/8" },
+                      { label: "PDF",  cls: "text-red-800 dark:text-red-400 border-red-400/30 bg-red-400/8" },
+                      { label: "JPG",  cls: "text-yellow-800 dark:text-yellow-400 border-yellow-400/30 bg-yellow-400/8" },
+                      { label: "PNG",  cls: "text-blue-800 dark:text-blue-400 border-blue-400/30 bg-blue-400/8" },
+                      { label: "DOC",  cls: "text-blue-800 dark:text-blue-400 border-blue-500/30 bg-blue-500/8" },
+                      { label: "XLS",  cls: "text-green-800 dark:text-green-400 border-green-500/30 bg-green-500/8" },
                       { label: "TXT",  cls: "text-muted-foreground border-border/50 bg-secondary/80" },
                     ].map(({ label, cls }) => (
                       <span key={label} className={cn("text-[10px] font-semibold px-2 py-0.5 rounded border", cls)}>{label}</span>
                     ))}
                   </div>
-                  <p className="text-[10px] text-muted-foreground/60">multiple files OK</p>
+                  <p className="text-[10px] text-muted-foreground">multiple files OK</p>
                 </div>
               </div>
 
@@ -384,6 +396,8 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                 </Button>
               )}
 
+              {errorNote}
+
               {folders.length === 0 && <p className="text-xs text-destructive text-center">No categories available.</p>}
             </div>
           ) : (
@@ -400,7 +414,7 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                   className={cn(
                     "text-[10px] px-2.5 py-1.5 rounded-md border",
                     scanStatus === "scanning" && "text-muted-foreground bg-secondary/60 border-border/50 animate-pulse",
-                    scanStatus === "filled"   && "text-primary/80 bg-primary/5 border-primary/20",
+                    scanStatus === "filled"   && "text-primary bg-primary/5 border-primary/20",
                     scanStatus === "none"     && "text-muted-foreground bg-secondary/60 border-border/50",
                   )}
                 >
@@ -411,16 +425,16 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
               )}
 
               {pickedFiles.length === 1 && (
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Name *</label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium text-muted-foreground">Name *</span>
                   <Input value={name} onChange={(e) => setName(e.target.value)} className="h-8 text-xs bg-secondary border-border" />
-                </div>
+                </label>
               )}
 
               <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Folder</label>
+                <span className="text-[11px] font-medium text-muted-foreground">Folder</span>
                 <Select value={folderId} onValueChange={setFolderId}>
-                  <SelectTrigger className="h-8 text-xs bg-secondary border-border"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Folder" className="h-8 text-xs bg-secondary border-border"><SelectValue /></SelectTrigger>
                   <SelectContent className="bg-card border-border">
                     {folders.map(f => <SelectItem key={f.id} value={f.id} className="text-xs">{f.name}</SelectItem>)}
                   </SelectContent>
@@ -428,32 +442,32 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Expiration Date</label>
-                <Input type="date" value={expirationDate} onChange={(e) => setExpirationDate(e.target.value)} className="h-8 text-xs bg-secondary border-border" />
+                <label htmlFor="add-expiration" className="text-[11px] font-medium text-muted-foreground">Expiration Date</label>
+                <Input id="add-expiration" type="date" value={expirationDate} onChange={(e) => setExpirationDate(e.target.value)} className="h-8 text-xs bg-secondary border-border" />
                 {suggestExpiration && (
-                  <p className="text-[10px] text-primary/80 bg-primary/5 border border-primary/20 px-2.5 py-1.5 rounded-md">
+                  <p className="text-[10px] text-primary bg-primary/5 border border-primary/20 px-2.5 py-1.5 rounded-md">
                     💡 This document type usually has an expiration date — consider adding one.
                   </p>
                 )}
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Document Number</label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">Document Number</span>
                 <Input value={docNumber} onChange={(e) => setDocNumber(e.target.value)} placeholder="e.g. TIN / PhilHealth / Passport No." className="h-8 text-xs bg-secondary border-border font-mono" />
-              </div>
+              </label>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Tags</label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">Tags</span>
                 <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="work, 2024…" className="h-8 text-xs bg-secondary border-border" />
-              </div>
+              </label>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Notes</label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">Notes</span>
                 <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="text-xs bg-secondary border-border resize-none" />
-              </div>
+              </label>
 
               {encKey && (
-                <p className="text-[10px] text-primary/70 bg-primary/5 border border-primary/20 px-2.5 py-1.5 rounded-md">
+                <p className="text-[10px] text-primary bg-primary/5 border border-primary/20 px-2.5 py-1.5 rounded-md">
                   🔒 Files will be encrypted with AES-256-GCM
                 </p>
               )}
@@ -464,10 +478,10 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                 </p>
               )}
 
-              {error && <p className="text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-sm">{error}</p>}
+              {errorNote}
 
               <div className="flex gap-2 justify-end pt-1">
-                <Button variant="outline" size="sm" onClick={() => setStep("pick")} className="text-xs border-border">← Back</Button>
+                <Button variant="outline" size="sm" onClick={() => { setStep("pick"); setError(""); }} disabled={saving} className="text-xs border-border">← Back</Button>
                 <Button
                   size="sm" onClick={handleSave} disabled={saving || needsPasswordToUpload} className="text-xs"
                   title={needsPasswordToUpload ? "Set a profile password to enable cloud uploads" : undefined}

@@ -1,4 +1,6 @@
 import { Document, Folder, Profile } from "./types";
+import { clearKits } from "./lib/kits";
+import { clearLog } from "./lib/log";
 
 const PROFILES_KEY = "fv_profiles";
 const docsKey = (pid: string) => `fv_docs_${pid}`;
@@ -27,6 +29,8 @@ export function updateProfile(p: Profile): Profile[] {
 export function deleteProfile(id: string): Profile[] {
   localStorage.removeItem(docsKey(id));
   localStorage.removeItem(foldersKey(id));
+  clearKits(id);
+  clearLog(id);
   const list = loadProfiles().filter((p) => p.id !== id); saveProfiles(list); return list;
 }
 

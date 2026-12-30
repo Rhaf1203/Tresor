@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Document, Folder, Kit } from "../types";
 import { supabase } from "./supabase";
 import { pullProfileData } from "./sync";
+import { pullKeepingUnsynced } from "./syncQueue";
 import { saveDocs, saveFolders } from "../storage";
 import { saveKits } from "./kits";
 
@@ -23,8 +24,11 @@ export function useRealtimeVault(userId: string, pid: string, handlers: VaultHan
   const { setDocuments, setFolders, setKits, setViewDoc } = handlers;
   useEffect(() => {
     const refresh = () =>
-      pullProfileData(userId, pid)
-        .then(({ documents: docs, folders: flds, kits: kts }) => {
+      pullKeepingUnsynced(async () => {
+        const { documents, folders, kits } = await pullProfileData(userId, pid);
+        return { documents: { [pid]: documents }, folders: { [pid]: folders }, kits: { [pid]: kits } };
+      })
+        .then(({ documents: { [pid]: docs }, folders: { [pid]: flds }, kits: { [pid]: kts } }) => {
           saveDocs(docs, pid);    setDocuments(docs);
           saveFolders(flds, pid); setFolders(flds);
           saveKits(kts, pid);     setKits(kts);

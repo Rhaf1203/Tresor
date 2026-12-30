@@ -1,30 +1,21 @@
-// OCR runs entirely in the browser via tesseract.js — the photo never leaves
-// the device. On the web the worker/wasm/language data are fetched from the
-// library's CDN on first use. On desktop the CSP (script-src 'self') blocks
-// those fetches, so the assets are vendored into public/tesseract/ (see
-// scripts/vendor-tesseract.mjs) and loaded from the bundle instead — fully
-// offline and private.
+// OCR runs entirely on the device via tesseract.js — the photo never leaves it.
+// The worker, wasm and language data are vendored into public/tesseract/ (see
+// scripts/vendor-tesseract.mjs) and served from our own origin, so no
+// third-party code ever runs next to an open vault.
 
-import { isTauri } from "./env";
+const OCR_ASSET_BASE = "/tesseract";
 
-export const OCR_ASSET_BASE = "/tesseract";
-
-/** Tesseract worker options that point at the vendored, self-hosted assets. */
-export function localOcrOptions(base = OCR_ASSET_BASE) {
-  return {
-    workerPath: `${base}/worker.min.js`,
-    corePath: `${base}/`,
-    langPath: `${base}/`,
-    workerBlobURL: false,
-  };
-}
+const OCR_OPTIONS = {
+  workerPath: `${OCR_ASSET_BASE}/worker.min.js`,
+  corePath: `${OCR_ASSET_BASE}/`,
+  langPath: `${OCR_ASSET_BASE}/`,
+  workerBlobURL: false,
+};
 
 export async function recognizeDocumentText(image: Blob): Promise<string> {
   const { createWorker } = await import("tesseract.js");
   // OEM 1 = LSTM only, matching the 4.0.0 language data we vendor.
-  const worker = isTauri
-    ? await createWorker("eng", 1, localOcrOptions())
-    : await createWorker("eng");
+  const worker = await createWorker("eng", 1, OCR_OPTIONS);
   try {
     const { data } = await worker.recognize(image);
     return data.text;

@@ -25,7 +25,7 @@ category, protected by your password, and synced across your devices.
 
 Try it at **[file-vault-rho.vercel.app](https://file-vault-rho.vercel.app)**, or
 download the desktop app from the
-**[latest release](https://github.com/Rhaf1203/FileVault/releases/latest)**.
+**[latest release](https://github.com/Rhaf1203/Tresor/releases/latest)**.
 
 ## Privacy
 

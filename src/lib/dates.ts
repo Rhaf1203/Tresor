@@ -1,39 +1,40 @@
-// Single source of truth for expiry math and date display. The same
-// "days until a date" calculation and the same en-US date formats were being
-// hand-written in App.tsx, DocumentDetailModal, ActivityLogModal, timeline.ts
-// and expiry.ts — so a change to how expiry is judged or shown meant editing
-// every copy. Everything that reasons about document dates now calls these.
+// Single source of truth for expiry math and date display. Everything that
+// reasons about document dates calls these, so badges, reminders and the
+// timeline can never disagree.
+//
+// Expiry works in whole local calendar days: a document is valid through its
+// expiration date and expired from the next day on.
 
 export const MS_PER_DAY = 86_400_000;
 
-function timeOf(date: string | Date): number {
-  return (typeof date === "string" ? new Date(date) : date).getTime();
+/** "YYYY-MM-DD" means that day where the user is — `new Date()` would read it as UTC. */
+function parseDate(date: string | Date): Date {
+  if (typeof date !== "string") return date;
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return day ? new Date(+day[1], +day[2] - 1, +day[3]) : new Date(date);
 }
 
-/** Fractional days from `now` until `date`; negative when `date` is past. */
-export function daysUntilExact(date: string | Date, now: Date = new Date()): number {
-  return (timeOf(date) - now.getTime()) / MS_PER_DAY;
-}
+const dayNumber = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / MS_PER_DAY;
 
-/** Whole days until `date`, rounded up — how a person counts "N days left". */
+/** Calendar days until `date`: 0 today, negative once past, NaN if unparseable. */
 export function daysUntil(date: string | Date, now: Date = new Date()): number {
-  return Math.ceil(daysUntilExact(date, now));
+  return dayNumber(parseDate(date)) - dayNumber(now);
 }
 
-/** True once `date` is in the past. */
+/** True from the day after `date`. */
 export function isExpired(date: string | Date, now: Date = new Date()): boolean {
-  return timeOf(date) < now.getTime();
+  return daysUntil(date, now) < 0;
 }
 
-/** True when `date` is still in the future but no more than `days` away. */
+/** True when `date` is today or no more than `days` away. */
 export function isExpiringWithin(date: string | Date, days: number, now: Date = new Date()): boolean {
-  const diff = timeOf(date) - now.getTime();
-  return diff > 0 && diff <= days * MS_PER_DAY;
+  const left = daysUntil(date, now);
+  return left >= 0 && left <= days;
 }
 
 /** Format a date as an en-US string; pass Intl options for a specific shape. */
 export function formatDate(date: string | Date, opts?: Intl.DateTimeFormatOptions): string {
-  return (typeof date === "string" ? new Date(date) : date).toLocaleDateString("en-US", opts);
+  return parseDate(date).toLocaleDateString("en-US", opts);
 }
 
 /** "Jun 12" — compact, no year. */

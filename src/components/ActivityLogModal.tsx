@@ -20,12 +20,12 @@ interface Props {
 }
 
 const ACTION_META: Record<string, { icon: React.ReactNode; label: string; cls: string }> = {
-  added:    { icon: <FilePlus size={11} />,    label: "Added",    cls: "text-green-500 bg-green-500/10" },
-  opened:   { icon: <ExternalLink size={11} />, label: "Opened",   cls: "text-blue-500 bg-blue-500/10" },
-  previewed:{ icon: <Eye size={11} />,         label: "Previewed",cls: "text-purple-500 bg-purple-500/10" },
-  edited:   { icon: <Pencil size={11} />,      label: "Edited",   cls: "text-yellow-500 bg-yellow-500/10" },
+  added:    { icon: <FilePlus size={11} />,    label: "Added",    cls: "text-green-800 dark:text-green-400 bg-green-500/10" },
+  opened:   { icon: <ExternalLink size={11} />, label: "Opened",   cls: "text-blue-800 dark:text-blue-400 bg-blue-500/10" },
+  previewed:{ icon: <Eye size={11} />,         label: "Previewed",cls: "text-purple-800 dark:text-purple-400 bg-purple-500/10" },
+  edited:   { icon: <Pencil size={11} />,      label: "Edited",   cls: "text-yellow-800 dark:text-yellow-400 bg-yellow-500/10" },
   moved:    { icon: <FolderInput size={11} />, label: "Moved",    cls: "text-cyan-500 bg-cyan-500/10" },
-  deleted:  { icon: <Trash2 size={11} />,      label: "Deleted",  cls: "text-red-500 bg-red-500/10" },
+  deleted:  { icon: <Trash2 size={11} />,      label: "Deleted",  cls: "text-red-800 dark:text-red-400 bg-red-500/10" },
   exported: { icon: <FileDown size={11} />,    label: "Exported", cls: "text-primary bg-primary/10" },
 };
 
@@ -54,8 +54,8 @@ export default function ActivityLogModal({ profileId, userId, entries, onEntries
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="w-[380px] max-w-[380px] p-0 gap-0 bg-card border-border flex flex-col max-h-[88vh]">
-        <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
+      <DialogContent className="w-[380px] max-w-[calc(100vw-1rem)] p-0 gap-0 bg-card border-border flex flex-col max-h-[88dvh]">
+        <DialogHeader className="pl-4 pr-12 py-3 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
             <Activity size={14} className="text-primary shrink-0" />
             <DialogTitle className="text-sm font-medium text-foreground">Activity Log</DialogTitle>
@@ -67,9 +67,9 @@ export default function ActivityLogModal({ profileId, userId, entries, onEntries
         <div className="flex-1 overflow-y-auto">
           {entries.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 px-6 text-center">
-              <Activity size={28} className="text-muted-foreground/30" />
+              <Activity size={28} className="text-muted-foreground" />
               <p className="text-xs text-muted-foreground">No activity recorded yet.</p>
-              <p className="text-[11px] text-muted-foreground/70">Adding, editing, moving, or deleting documents — on any device — will show up here.</p>
+              <p className="text-[11px] text-muted-foreground">Adding, editing, moving, or deleting documents — on any device — will show up here.</p>
             </div>
           ) : (
             <div className="flex flex-col divide-y divide-border/30">
@@ -79,7 +79,7 @@ export default function ActivityLogModal({ profileId, userId, entries, onEntries
                 };
                 return (
                   <div key={entry.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-secondary/30 transition-colors">
-                    <span className={cn("w-6 h-6 rounded-md flex items-center justify-center shrink-0", meta.cls)}>
+                    <span className={cn("w-[26px] h-[26px] rounded-md flex items-center justify-center shrink-0", meta.cls)}>
                       {meta.icon}
                     </span>
                     <div className="flex-1 min-w-0">

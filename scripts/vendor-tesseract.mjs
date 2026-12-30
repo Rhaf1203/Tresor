@@ -1,8 +1,7 @@
-// Vendors the tesseract.js OCR assets into public/tesseract/ so the desktop
-// app can run OCR fully offline. The desktop CSP (script-src 'self') forbids
-// fetching the worker/wasm/language data from tesseract's CDN, so they must be
-// served from the bundle itself. The web build keeps using the CDN, so these
-// files are ignored by the PWA precache (see vite.config workbox.globIgnores).
+// Vendors the tesseract.js OCR assets into public/tesseract/ so web and desktop
+// both run OCR from our own origin. The CSP (script-src 'self') forbids fetching
+// them from tesseract's CDN. They are large and only needed when a document is
+// scanned, so the PWA does not precache them (vite.config workbox.globIgnores).
 //
 // Idempotent: existing files are left in place. Safe to run on every build.
 import { copyFileSync, mkdirSync, existsSync, readdirSync, writeFileSync } from "fs";
@@ -41,6 +40,6 @@ if (existsSync(langDest)) {
     console.log("✓  tesseract assets vendored (downloaded language data)");
   } catch (err) {
     console.warn(`⚠  Could not download ${LANG_URL}: ${err.message}`);
-    console.warn("   Desktop OCR will be unavailable until this file is fetched. Re-run with a network connection.");
+    console.warn("   Reading details from scans will be unavailable until this file is fetched. Re-run with a network connection.");
   }
 }

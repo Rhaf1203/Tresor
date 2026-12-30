@@ -13,7 +13,7 @@ function assertOk(error: { message: string } | null, action: string): void {
   if (error) throw new Error(`${action} failed: ${error.message}`);
 }
 
-async function ensureFilesDir(): Promise<string> {
+export async function ensureFilesDir(): Promise<string> {
   const { appDataDir, join } = await import("@tauri-apps/api/path");
   const { mkdir, exists } = await import("@tauri-apps/plugin-fs");
   const dataDir = await appDataDir();
@@ -183,14 +183,22 @@ export async function pullLog(userId: string, profileId: string): Promise<LogEnt
   }));
 }
 
-export async function removeProfile(profileId: string, userId: string): Promise<void> {
-  const { data: files, error: listError } = await supabase.storage.from(BUCKET).list(`${userId}/${profileId}`);
-  assertOk(listError, "Cloud file lookup");
-  if (files && files.length > 0) {
-    const paths = files.map(f => `${userId}/${profileId}/${f.name}`);
-    const { error: storageError } = await supabase.storage.from(BUCKET).remove(paths);
-    assertOk(storageError, "Cloud file removal");
+/** Deletes every file under a storage prefix. Listing is paged, so repeat until empty. */
+async function emptyStorageFolder(prefix: string): Promise<void> {
+  const bucket = supabase.storage.from(BUCKET);
+  for (;;) {
+    const { data: files, error: listError } = await bucket.list(prefix, { limit: 100 });
+    assertOk(listError, "Cloud file lookup");
+    if (!files?.length) return;
+    const { data: removed, error } = await bucket.remove(files.map(f => `${prefix}/${f.name}`));
+    assertOk(error, "Cloud file removal");
+    // A blocked delete reports success with nothing removed — don't loop on it
+    if (!removed?.length) throw new Error("Cloud file removal failed: no files were removed");
   }
+}
+
+export async function removeProfile(profileId: string, userId: string): Promise<void> {
+  await emptyStorageFolder(`${userId}/${profileId}`);
   const { error } = await supabase.from("profiles").delete().eq("id", profileId);
   assertOk(error, "Profile removal");
 }
@@ -361,20 +369,11 @@ export async function pullAllData(
 // ── Account deletion ─────────────────────────────────────────
 
 export async function deleteAllUserData(userId: string): Promise<void> {
-  const { data: docs, error: selectError } = await supabase
-    .from("documents")
-    .select("storage_path")
-    .eq("user_id", userId)
-    .not("storage_path", "is", null);
-  assertOk(selectError, "Document lookup");
-
-  if (docs && docs.length > 0) {
-    const paths = docs.map(d => d.storage_path as string).filter(Boolean);
-    for (let i = 0; i < paths.length; i += 100) {
-      const { error: storageError } = await supabase.storage.from(BUCKET).remove(paths.slice(i, i + 100));
-      assertOk(storageError, "Cloud file removal");
-    }
-  }
+  // Walk the storage folders rather than the documents table, so files whose
+  // row is already gone are deleted too.
+  const { data: profileDirs, error: listError } = await supabase.storage.from(BUCKET).list(userId, { limit: 1000 });
+  assertOk(listError, "Cloud file lookup");
+  for (const dir of profileDirs ?? []) await emptyStorageFolder(`${userId}/${dir.name}`);
 
   const { error } = await supabase.rpc("delete_own_account");
   assertOk(error, "Account deletion");

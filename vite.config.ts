@@ -42,9 +42,8 @@ export default defineConfig(async () => ({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
-        // Keep the PWA install lean. The OCR assets are desktop-only (web uses
-        // the CDN); the pdfjs chunk + worker are lazy-loaded only when a PDF is
-        // attached, so they should not be precached either.
+        // Keep the PWA install lean. The OCR assets and the pdfjs chunk +
+        // worker are only fetched when a document is scanned or attached.
         globIgnores: ["**/tesseract/**", "**/pdf-*.js", "**/pdf.worker.min-*.mjs"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/rest\//, /^\/storage\//],

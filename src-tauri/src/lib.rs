@@ -102,16 +102,28 @@ fn decrypt_to_temp(
 #[tauri::command]
 fn delete_file(path: String) -> Result<(), String> {
     let target = std::path::Path::new(&path);
-    if !target.starts_with(preview_dir()) {
+    let escapes = target
+        .components()
+        .any(|c| c == std::path::Component::ParentDir);
+    if escapes || !target.starts_with(preview_dir()) {
         return Err("Path is outside the preview directory".to_string());
     }
-    std::fs::remove_file(target).map_err(|e| e.to_string())
+    match std::fs::remove_file(target) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
-/// Fully quit the application (bypasses the hide-to-tray on_window_event).
+/// Delete every temp-decrypted preview. Files still open in another program
+/// are skipped; they are retried on lock, on quit and at the next launch.
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
+fn clear_previews() {
+    let Ok(entries) = std::fs::read_dir(preview_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let _ = std::fs::remove_file(entry.path());
+    }
 }
 
 // ── App entry point ───────────────────────────────────────────────────────
@@ -133,7 +145,7 @@ pub fn run() {
             };
 
             // Remove plaintext previews left behind if the last session crashed
-            let _ = std::fs::remove_dir_all(preview_dir());
+            clear_previews();
 
             let show_item =
                 MenuItem::with_id(app, "show", "Show Tresor", true, None::<&str>)?;
@@ -185,10 +197,15 @@ pub fn run() {
             decrypt_to_base64,
             decrypt_to_temp,
             delete_file,
-            quit_app,
+            clear_previews,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                clear_previews();
+            }
+        });
 }
 
 #[cfg(test)]
@@ -300,6 +317,24 @@ mod tests {
         assert!(delete_file(outside.to_str().unwrap().into()).is_err());
         assert!(outside.exists());
         let _ = std::fs::remove_file(&outside);
+    }
+
+    #[test]
+    fn delete_file_refuses_to_climb_out_of_preview_dir() {
+        let outside = unique_temp("climb.txt");
+        std::fs::write(&outside, b"x").unwrap();
+        let sneaky = preview_dir()
+            .join("..")
+            .join(outside.file_name().unwrap());
+        assert!(delete_file(sneaky.to_str().unwrap().into()).is_err());
+        assert!(outside.exists());
+        let _ = std::fs::remove_file(&outside);
+    }
+
+    #[test]
+    fn delete_file_treats_a_missing_preview_as_done() {
+        let gone = preview_dir().join("never-existed.txt");
+        assert!(delete_file(gone.to_str().unwrap().into()).is_ok());
     }
 
     #[test]
