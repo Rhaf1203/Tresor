@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
@@ -21,9 +21,16 @@ export default function ContextMenu({ x, y, items, onClose }: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
-  // Adjust position so menu doesn't overflow viewport
-  const safeX = Math.min(x, window.innerWidth  - 160);
-  const safeY = Math.min(y, window.innerHeight - items.length * 32 - 16);
+  // Measured before paint, so the menu always fits on screen whatever its size
+  const [position, setPosition] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const { offsetWidth, offsetHeight } = ref.current!;
+    const margin = 8;
+    setPosition({
+      left: Math.max(margin, Math.min(x, window.innerWidth  - offsetWidth  - margin)),
+      top:  Math.max(margin, Math.min(y, window.innerHeight - offsetHeight - margin)),
+    });
+  }, [x, y, items.length]);
 
   // Focus the first enabled item so arrow keys work immediately
   useEffect(() => {
@@ -60,7 +67,7 @@ export default function ContextMenu({ x, y, items, onClose }: {
       ref={ref}
       role="menu"
       className="ctx-menu fixed z-[9999] min-w-[148px] bg-card border border-border rounded-lg shadow-xl py-1 select-none"
-      style={{ left: safeX, top: safeY }}
+      style={position}
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((item, i) =>
@@ -74,7 +81,7 @@ export default function ContextMenu({ x, y, items, onClose }: {
             title={item.disabled ? item.disabledReason : undefined}
             onClick={() => { if (!item.disabled) { item.action(); onClose(); } }}
             className={cn(
-              "w-full flex items-center gap-2.5 px-3 py-1.5 touch:py-2.5 text-xs text-left transition-colors cursor-default",
+              "w-full flex items-center gap-2.5 px-3 py-1.5 touch:min-h-[46px] touch:min-w-[180px] touch:text-[15px] text-xs text-left transition-colors cursor-default",
               "outline-none focus-visible:bg-secondary",
               item.danger
                 ? "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10"

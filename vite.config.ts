@@ -8,8 +8,11 @@ import path from "path";
 const host = process.env.TAURI_DEV_HOST;
 
 // Absolute base for og:image/og:url in index.html. Unset → relative URLs.
+// Vercel provides the production domain at build time.
 // @ts-expect-error process is a nodejs global
-process.env.VITE_SITE_URL = process.env.VITE_SITE_URL ?? "";
+const vercelDomain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+// @ts-expect-error process is a nodejs global
+process.env.VITE_SITE_URL ||= vercelDomain ? `https://${vercelDomain}` : "";
 
 // Set by the Tauri CLI during `tauri dev` / `tauri build` — the desktop build
 // must not register the PWA service worker.
@@ -44,7 +47,7 @@ export default defineConfig(async () => ({
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
         // Keep the PWA install lean. The OCR assets and the pdfjs chunk +
         // worker are only fetched when a document is scanned or attached.
-        globIgnores: ["**/tesseract/**", "**/pdf-*.js", "**/pdf.worker.min-*.mjs"],
+        globIgnores: ["**/tesseract/**", "**/landing/**", "**/pdf-*.js", "**/pdf.worker.min-*.mjs"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/rest\//, /^\/storage\//],
         // Take control immediately on every update — prevents stale JS bundles

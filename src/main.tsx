@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./index.css";
 // Eager import: captures beforeinstallprompt before lazy chunks load
 import "./lib/installPrompt";
+import { applyTheme, loadTheme } from "./lib/theme";
 
 // Each route is its own chunk: visitors to the landing page must not download
 // the full vault app (pdf-lib, jszip, Supabase, …).
@@ -49,13 +50,8 @@ function Root() {
   );
 }
 
-// Theme: desktop restores saved theme; web landing always dark
-if (isTauri) {
-  const saved = localStorage.getItem("fv_theme") ?? "dark";
-  document.documentElement.classList.toggle("dark", saved !== "light");
-} else {
-  document.documentElement.classList.add("dark");
-}
+// Before the first paint, so nobody sees a flash of the wrong color
+applyTheme(loadTheme());
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

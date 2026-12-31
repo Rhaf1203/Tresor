@@ -1,8 +1,59 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Inter for text and Bricolage Grotesque for headings (both SIL Open Font
+   License), served from our own origin so no third party sees who visits. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/bricolage-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/fonts/inter-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(/fonts/inter-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @custom-variant touch (@media (pointer: coarse));
+
+@utility font-display {
+  font-family: 'Bricolage Grotesque', 'Inter', sans-serif;
+}
+
+/* Category colors: set --hue on the element or a parent (see lib/categories.ts) */
+@utility cat-ink {
+  color: oklch(0.47 0.11 var(--hue));
+  &:is(.dark *) { color: oklch(0.8 0.1 var(--hue)); }
+}
+@utility cat-tint {
+  background-color: oklch(0.6 0.12 var(--hue) / 0.14);
+  &:is(.dark *) { background-color: oklch(0.7 0.12 var(--hue) / 0.2); }
+}
+@utility cat-fill {
+  background-color: oklch(0.5 0.11 var(--hue));
+  color: white;
+}
+@utility cat-line {
+  border-color: oklch(0.6 0.1 var(--hue) / 0.55);
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
 
 /* Grows a small button's hit area to 44px on touch screens without moving
    anything. The button itself must be positioned. */
@@ -50,50 +101,11 @@
   --radius-2xl: 16px;
 }
 
+/* Every other color is set from src/lib/themes.ts before the first paint */
 :root {
   --radius: 0.375rem;
-  --background: oklch(0.97 0.002 80);
-  --foreground: oklch(0.18 0.005 80);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.005 80);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.005 80);
-  --primary: oklch(0.520 0.168 68);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.92 0.003 80);
-  --secondary-foreground: oklch(0.18 0.005 80);
-  --muted: oklch(0.93 0.003 80);
-  --muted-foreground: oklch(0.46 0.010 70);
-  --accent: oklch(0.62 0.165 68);
-  --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.540 0.22 27);
-  --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.86 0.005 75);
-  --input: oklch(0.92 0.003 80);
-  --ring: oklch(0.62 0.165 68);
-}
-
-.dark {
-  --radius: 0.375rem;
-  --background: oklch(0.11 0.003 80);
-  --foreground: oklch(0.88 0.007 80);
-  --card: oklch(0.148 0.004 80);
-  --card-foreground: oklch(0.88 0.007 80);
-  --popover: oklch(0.14 0.004 80);
-  --popover-foreground: oklch(0.88 0.007 80);
-  --primary: oklch(0.72 0.165 68);
-  --primary-foreground: oklch(0.1 0 0);
-  --secondary: oklch(0.19 0.004 80);
-  --secondary-foreground: oklch(0.88 0.007 80);
-  --muted: oklch(0.18 0.004 80);
-  --muted-foreground: oklch(0.610 0.009 75);
-  --accent: oklch(0.72 0.165 68);
-  --accent-foreground: oklch(0.1 0 0);
-  --destructive: oklch(0.625 0.19 27);
-  --destructive-foreground: oklch(0.1 0 0);
-  --border: oklch(0.26 0.007 75);
-  --input: oklch(0.19 0.004 80);
-  --ring: oklch(0.72 0.165 68);
+  --background: oklch(0.185 0.006 75);
+  --foreground: oklch(0.93 0.006 75);
 }
 
 @layer base {
@@ -102,6 +114,15 @@
     font-size: 13px;
     -webkit-font-smoothing: antialiased;
     touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  button, [role="button"] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+  /* Press feedback, in place of the browser's gray flash */
+  @media (pointer: coarse) {
+    a:active, button:active, [role="button"]:active { opacity: 0.65; }
   }
 
   /* Scale up for phone screens — prevents the "tiny desktop app" feel */
@@ -183,35 +204,143 @@ select { appearance: none; }
 
 /* ── Landing page utilities ──────────────────────────────── */
 .nav-link {
-  color: #a89f91;
+  color: var(--muted-foreground);
   outline: none;
 }
-.nav-link:hover {
-  color: #f0ebe0;
-  background: #1a1815;
+@media (hover: hover) {
+  .nav-link:hover { color: var(--foreground); background: var(--secondary); }
+  .text-link:hover { color: var(--primary); }
 }
 .nav-link:focus-visible {
-  box-shadow: 0 0 0 2px #E8A020;
+  box-shadow: 0 0 0 2px var(--primary);
 }
 
-@keyframes shimmer-sweep {
-  0%   { background-position: 200% center; }
-  100% { background-position: -200% center; }
+/* The hero's documents slide out from behind the phone, once */
+.fan-paper {
+  rotate: var(--turn);
+  transition: translate 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fan-out 1100ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
-.shimmer-btn {
-  background: linear-gradient(90deg, #c47d10 0%, #E8A020 30%, #f5c842 50%, #E8A020 70%, #c47d10 100%);
-  background-size: 300% auto;
-  animation: shimmer-sweep 3s linear infinite;
-}
+@keyframes fan-out { from { transform: translateX(var(--from)); rotate: 0deg; } }
 
-@keyframes float-window {
-  0%, 100% { transform: translateY(0px); }
-  50%       { transform: translateY(-7px); }
-}
-.float-window { animation: float-window 5s ease-in-out infinite; }
+@keyframes fade-only { from { opacity: 0; } }
 
+.stamp-in { animation: stamp-in 260ms cubic-bezier(0.3, 0, 0.2, 1) backwards; }
+@keyframes stamp-in { from { opacity: 0; scale: 1.9; } 70% { opacity: 1; scale: 0.95; } }
+
+.paper-slot { transition: background-color 180ms, border-color 180ms, transform 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+.paper-slot:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) {
+  .fan-paper:hover { translate: 0 -10px; }
+  .paper-slot:hover:not(:active) { transform: translateY(-4px) rotate(-1deg); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .shimmer-btn  { animation: none; background: #E8A020; }
-  .float-window { animation: none; }
+  .fan-paper, .stamp-in { animation: none; }
+  .fan-paper, .paper-slot { transition: none; }
+  /* Menus, dialogs and views still fade, but nothing moves */
+  .vault-fade-in, .ctx-menu { animation-name: fade-only; }
+  [data-state] {
+    --tw-enter-translate-x: 0 !important; --tw-enter-translate-y: 0 !important; --tw-enter-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important; --tw-exit-translate-y: 0 !important; --tw-exit-scale: 1 !important;
+  }
 }
 
+/* ── Landing page on phones: dividers in a file organizer ────
+   Each section is a colored sheet with a tab, lying over the one before it.
+   A sheet redefines the theme's colors for everything inside it. */
+.sheet-tab { display: none; }
+@media (max-width: 639px) {
+  .landing {
+    overflow-x: clip;
+    --theme-background: var(--background);
+    --theme-primary: var(--primary);
+    --theme-primary-foreground: var(--primary-foreground);
+  }
+  .sheet {
+    position: relative;
+    margin-top: -28px;
+    padding-top: 44px;
+    padding-bottom: 104px;
+    border-radius: 28px 28px 0 0;
+    box-shadow: 0 -8px 26px rgb(0 0 0 / 0.2);
+  }
+  .sheet-tab {
+    position: absolute;
+    bottom: calc(100% - 1px);
+    left: var(--tab, 24px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 84px;
+    height: 36px;
+    border-radius: 14px 14px 0 0;
+    background: inherit;
+  }
+  .sheet-paper {
+    --sheet: oklch(0.47 0.105 var(--hue));
+    --background: var(--sheet);
+    --foreground: white;
+    --muted-foreground: oklch(0.96 0.02 var(--hue));
+    --secondary: oklch(1 0 0 / 0.14);
+    --border: oklch(1 0 0 / 0.4);
+    --primary: oklch(0.96 0.03 var(--hue));
+    --primary-foreground: oklch(0.38 0.1 var(--hue));
+    background: var(--sheet) url('/paper.svg');
+    color: white;
+    color-scheme: dark;
+  }
+  .dark .sheet-paper { --sheet: oklch(0.38 0.08 var(--hue)); }
+  .sheet-theme {
+    --background: var(--theme-primary);
+    --foreground: var(--theme-primary-foreground);
+    --muted-foreground: var(--theme-primary-foreground);
+    --primary: var(--theme-primary-foreground);
+    --primary-foreground: var(--theme-primary);
+    --secondary: color-mix(in oklab, var(--theme-primary-foreground) 16%, transparent);
+    --border: color-mix(in oklab, var(--theme-primary-foreground) 40%, transparent);
+    background: var(--background);
+    color: var(--foreground);
+  }
+  .dark .sheet-theme {
+    --background: color-mix(in oklab, var(--theme-primary) 20%, var(--theme-background));
+    --foreground: white;
+    --muted-foreground: oklch(0.93 0.01 75);
+    --primary: var(--theme-primary);
+    --primary-foreground: var(--theme-primary-foreground);
+    --secondary: oklch(1 0 0 / 0.1);
+    --border: oklch(1 0 0 / 0.3);
+  }
+  /* The checklist becomes a wallet: papers overlap, so an empty one can't be see-through */
+  .paper-slot { box-shadow: 0 -4px 12px rgb(0 0 0 / 0.12); }
+  .paper-slot.cat-tint { background-color: color-mix(in oklab, oklch(0.6 0.12 var(--hue)) 15%, var(--card)); }
+}
+
+.landing ::selection { background: var(--primary); color: var(--primary-foreground); }
+.text-link {
+  color: var(--foreground);
+  border-radius: 4px;
+  text-decoration: underline;
+  text-decoration-color: var(--primary);
+  text-underline-offset: 4px;
+}
+
+/* Privacy policy text */
+.policy p, .policy li { margin: 0; color: var(--muted-foreground); font-size: 17px; line-height: 1.65; text-wrap: pretty; }
+.policy ul { margin: 0; padding-left: 22px; list-style: disc; }
+.policy li + li { margin-top: 8px; }
+.policy li::marker { color: var(--primary); }
+.policy strong { color: var(--foreground); font-weight: 600; }
+/* The focus ring would vanish on the primary-colored closing band */
+.start-focus:focus-visible { outline: 2px solid var(--primary-foreground); outline-offset: 3px; box-shadow: none; }
+
+/* Native controls (date fields, checkboxes, scrollbars) follow the chosen theme */
+:root { color-scheme: light; }
+:root.dark { color-scheme: dark; }
+
+/* ── Theme change: the page fades from one color to the next ── */
+::view-transition { pointer-events: none; }
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 500ms;
+  animation-timing-function: ease-in-out;
+}

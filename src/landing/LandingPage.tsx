@@ -1,283 +1,55 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Shield, RefreshCw, Users, Download, ArrowRight,
-  FileText, Heart, CreditCard, Globe, Car,
-  Home, Receipt, Stethoscope, Building2,
-  BookOpen, Umbrella, Bell, FolderOpen, CheckCircle,
-  Menu, X, Minus, Maximize2, Square, Plus, Search, Settings, ChevronDown,
-} from "lucide-react";
+import { ArrowRight, BellRing, Camera, Check, ChevronDown, CircleHelp, Download, FileText, FolderOpen, Lock, LockOpen, Menu, Paperclip, X } from "lucide-react";
+import { PaperTexture, Rosette, RosetteLines, Waves } from "@/components/Guilloche";
+import { BirthCertificate, DriversLicense, HealthInsurance, NationalId, PassportCover, PassportPage, Stamp } from "@/components/Papers";
 import TresorIcon from "@/components/TresorIcon";
 import { subscribeInstallPrompt, promptInstall } from "@/lib/installPrompt";
-import { CATEGORY_COUNT } from "@/lib/categories";
+import { CATEGORY_COUNT, PERSONAL_DOCS, hueStyle } from "@/lib/categories";
+import { docStatus } from "@/lib/docStatus";
+import { EXPIRY_WARNING_DAYS } from "@/lib/expiry";
+import { previewExpiry } from "./expiryPreview";
+import { handleNav } from "./nav";
+import { applyTheme, fadeToTheme, loadTheme } from "@/lib/theme";
+import { DARK_THEMES, LIGHT_THEMES, swatch, THEMES, type Theme } from "@/lib/themes";
+import { BODY, BUTTON, FOCUS, H2, PRIMARY, SECONDARY, WRAP } from "./styles";
 
-/* ── Constants ───────────────────────────────────────────────────────── */
+const REPO_URL = "https://github.com/Rhaf1203/Tresor";
+const DOWNLOAD_URL = `${REPO_URL}/releases/latest`;
 
-const AMBER = "#E8A020";
-const AMBER_DIM = "rgba(232,160,32,0.12)";
-const AMBER_GLOW = "rgba(232,160,32,0.08)";
-const DOWNLOAD_URL = "https://github.com/Rhaf1203/Tresor/releases/latest";
+/** Starts fetching the vault app early, so the click feels instant. */
+const preloadApp = () => { void import("../App"); };
 
-/* ── Navigation helper for SPA ───────────────────────────────────────── */
-
-function handleNav(e: React.MouseEvent<HTMLAnchorElement>, path: string) {
-  if (path.startsWith("#") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  window.history.pushState({}, "", path);
-  window.dispatchEvent(new PopStateEvent("popstate"));
-}
-
-/* ── Hook: PWA install prompt ────────────────────────────────────────── */
-
-function useInstallPrompt() {
-  const [available, setAvailable] = useState(false);
-  useEffect(() => subscribeInstallPrompt(e => setAvailable(e !== null)), []);
-  return { canInstall: available, install: promptInstall };
-}
-
-/* ── Static platform detection ───────────────────────────────────────── */
-
-const isIos = typeof navigator !== "undefined" &&
-  (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) &&
-  (typeof window !== "undefined" && !window.matchMedia("(display-mode: standalone)").matches);
-
-/* ── Data ─────────────────────────────────────────────────────────────── */
-
-const features = [
-  {
-    icon: FolderOpen,
-    tag: "Visual Checklist",
-    title: "Track every document",
-    body: `${CATEGORY_COUNT} built-in categories show you exactly what you have and what's still missing — at a glance.`,
-  },
-  {
-    icon: Bell,
-    tag: "Smart Alerts",
-    title: "Never miss an expiry",
-    body: "Tresor flags documents before they expire. Your driver's license won't catch you off guard.",
-  },
-  {
-    icon: Shield,
-    tag: "AES-GCM-256",
-    title: "Locked by your password",
-    body: "Files are encrypted before they leave your device. Only your password can open them.",
-  },
-  {
-    icon: RefreshCw,
-    tag: "Cloud Sync",
-    title: "Desktop and web, in sync",
-    body: "Add a file on your laptop. Open it from your phone. Everything stays up to date.",
-  },
-  {
-    icon: Users,
-    tag: "Zero-Knowledge",
-    title: "One profile per person",
-    body: "Separate vaults for you, your partner, your kids. Each one completely private.",
-  },
-  {
-    icon: CheckCircle,
-    tag: "Completion Bar",
-    title: "See what's complete",
-    body: `A progress bar shows how many of your ${CATEGORY_COUNT} categories have files attached.`,
-  },
-] as const;
-
-const categories = [
-  { icon: CreditCard,  label: "IDs",         example: "National ID, Driver's License" },
-  { icon: Globe,       label: "Passports",   example: "Passports, Visas" },
-  { icon: Shield,      label: "Insurance",   example: "Health, Life, Home" },
-  { icon: Heart,       label: "Medical",     example: "Vaccines, Prescriptions" },
-  { icon: Home,        label: "Property",    example: "Deeds, Lease contracts" },
-  { icon: Car,         label: "Vehicle",     example: "Registration, Title" },
-  { icon: Receipt,     label: "Receipts",    example: "Warranties, Major purchases" },
-  { icon: Stethoscope, label: "Health",      example: "Lab results, Records" },
-  { icon: BookOpen,    label: "Education",   example: "Diplomas, Certificates" },
-  { icon: Building2,   label: "Work",        example: "Contracts, Payslips" },
-  { icon: Umbrella,    label: "Policies",    example: "Liability, Coverage" },
-  { icon: FileText,    label: "Other",       example: "Custom files & notes" },
-] as const;
-
-const steps = [
-  { n: "01", label: "Create a profile",  detail: "Add your name, a photo, and a password. Your vault is ready in seconds." },
-  { n: "02", label: "Attach your files", detail: "Pick a document category, drag in your file. Tresor locks it immediately." },
-  { n: "03", label: "Stay on top of it", detail: "See what's expiring, what's missing, and what's complete — all in one view." },
-] as const;
-
-/* ── App Mockup Preview ──────────────────────────────────────────────── */
-
-function AppMockup() {
-  const navRows = [
-    { name: "Birth Certificate", Icon: FileText, count: "1", active: true },
-    { name: "Passport",          Icon: Globe,    count: "2" },
-    { name: "Driver's License",  Icon: Car,      count: "1", dot: "#ef4444" },
-    { name: "Insurance",         Icon: Umbrella, count: "2" },
-    { name: "Medical Records",   Icon: Stethoscope, count: "1" },
-  ];
-
-  const cards = [
-    { name: "Birth Certificate.pdf", type: "PDF", Icon: FileText,    cat: "Birth Certificate", badge: null },
-    { name: "Passport 2026.pdf",     type: "PDF", Icon: Globe,       cat: "Passport",          badge: { t: "Active",   c: "#22c55e" } },
-    { name: "Driver's License.png",  type: "PNG", Icon: Car,         cat: "Driver's License",  badge: { t: "Expired",  c: "#ef4444" } },
-    { name: "Health Insurance.pdf",  type: "PDF", Icon: Umbrella,    cat: "Insurance",         badge: { t: "Expiring", c: "#eab308" } },
-    { name: "Lab Results.pdf",       type: "PDF", Icon: Stethoscope, cat: "Medical Records",   badge: null },
-    { name: "Property Deed.pdf",     type: "PDF", Icon: Building2,    cat: "Property",          badge: { t: "Active",   c: "#22c55e" } },
-  ];
-
-  const chips = [
-    { label: "Active",   n: "3", c: "#22c55e" },
-    { label: "Expiring", n: "1", c: "#eab308" },
-    { label: "Expired",  n: "1", c: "#ef4444" },
-  ];
-
+function CreateVaultLink({ className = PRIMARY }: { className?: string }) {
   return (
-    <div
-      className="float-window mx-auto mt-14 w-full max-w-[780px] overflow-hidden rounded-xl border border-[#2a2520] text-left shadow-[0_32px_80px_rgba(0,0,0,0.8),0_0_0_1px_rgba(255,255,255,0.03)]"
-      style={{ background: "#0f0e0c" }}
-      aria-hidden="true"
-    >
-      {/* Title bar with Windows controls */}
-      <div className="flex h-9 items-center justify-between border-b border-[#2a2520] bg-[#141210] px-3 select-none">
-        <div className="flex items-center gap-2">
-          <TresorIcon size={14} className="text-[#E8A020]" />
-          <span className="text-xs font-semibold tracking-wider text-[#E8A020]">Tresor</span>
-          <span className="hidden sm:inline text-[11px] text-[#9e9484]">· Personal Document Vault</span>
-        </div>
-        <div className="flex items-center gap-1">
-          {([Minus, Maximize2, X] as const).map((Icon, i) => (
-            <div key={i} className="flex h-[26px] w-[26px] items-center justify-center rounded text-[#9e9484]">
-              <Icon size={11} />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Main App Workspace */}
-      <div className="flex min-h-[380px] sm:h-[400px]">
-        {/* Sidebar */}
-        <div className="hidden sm:flex w-[200px] shrink-0 flex-col border-r border-[#2a2520] bg-[#141210]">
-          {/* Profile Card */}
-          <div className="border-b border-[#2a2520] p-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E8A020] text-xs font-bold text-[#0f0e0c]">
-                ER
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#f0ebe0]">Enzo Rhaf</p>
-                <p className="text-[10px] text-[#9e9484]">5 files · 🔒 Encrypted</p>
-                <p className="mt-0.5 text-[10px] text-[#E8A020] font-medium">33% filled</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Navigation */}
-          <div className="flex-1 p-2 flex flex-col gap-0.5 overflow-hidden">
-            <div className="flex h-8 items-center gap-2 rounded-lg bg-[#E8A020]/15 px-2.5 text-xs font-semibold text-[#E8A020]">
-              <FolderOpen size={14} />
-              <span className="flex-1">All Documents</span>
-              <span className="text-[10px]">9</span>
-            </div>
-            <p className="px-2 pb-1 pt-2 text-[9px] font-semibold uppercase tracking-widest text-[#9e9484]">Categories</p>
-            {navRows.map(({ name, Icon, count, dot, active }) => (
-              <div
-                key={name}
-                className={`flex h-7 items-center gap-2 rounded-md px-2 text-xs transition-colors ${
-                  active ? "bg-[#E8A020]/10 text-[#E8A020]" : "text-[#d5ccc0] hover:bg-[#1a1815]"
-                }`}
-              >
-                <Icon size={13} className="shrink-0 text-[#9e9484]" />
-                <span className="flex-1 truncate text-[11px]">{name}</span>
-                {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ background: dot }} />}
-                <span className="text-[10px] text-[#9e9484]">{count}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Tools & settings row */}
-          <div className="border-t border-[#2a2520] p-2">
-            <div className="flex h-7 items-center gap-2 px-2 text-xs text-[#9e9484]">
-              <Settings size={13} />
-              <span className="flex-1 text-[11px]">Tools &amp; Settings</span>
-              <ChevronDown size={11} />
-            </div>
-          </div>
-        </div>
-
-        {/* Content Pane */}
-        <div className="flex flex-1 min-w-0 flex-col bg-[#0f0e0c]">
-          {/* Header */}
-          <div className="flex flex-col gap-2.5 border-b border-[#2a2520] px-3.5 pt-3 pb-2.5 sm:px-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm sm:text-base font-bold text-[#f0ebe0] leading-tight">All Documents</p>
-                <p className="text-[11px] text-[#9e9484]">9 files · 5/{CATEGORY_COUNT} categories filled</p>
-              </div>
-              <div className="hidden sm:flex h-8 items-center gap-1.5 rounded-lg border border-[#2a2520] px-2.5 text-xs text-[#9e9484]">
-                <Square size={13} /> Select
-              </div>
-              <div className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#E8A020] px-3 text-xs font-semibold text-[#0f0e0c]">
-                <Plus size={14} /> Add Document
-              </div>
-            </div>
-
-            {/* Search & Filter Bar */}
-            <div className="flex items-center gap-2">
-              <div className="relative min-w-[130px] flex-1">
-                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9e9484]" />
-                <div className="h-8 rounded-lg border border-[#2a2520] bg-[#1a1815] pl-8 pr-2 flex items-center text-[11px] text-[#9e9484] truncate">
-                  Search name, tag, or document…
-                </div>
-              </div>
-              <div className="hidden sm:flex items-center gap-1.5">
-                {chips.map(({ label, n, c }) => (
-                  <div key={label} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#2a2520] px-2.5 text-[11px] text-[#9e9484]">
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: c }} />
-                    <span>{label}</span>
-                    <span className="text-[#9e9484]">{n}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Cards Grid */}
-          <div className="grid flex-1 grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-2 p-3 sm:p-4 content-start overflow-hidden">
-            {cards.map(({ name, type, Icon, cat, badge }) => (
-              <div
-                key={name}
-                className="flex flex-col gap-2 rounded-xl border border-[#2a2520] bg-[#141210] p-2.5 sm:p-3 min-w-0"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-[#1a1815] text-[#E8A020]">
-                    <Icon size={15} />
-                  </div>
-                  {badge && (
-                    <span
-                      className="shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold"
-                      style={{ color: badge.c, borderColor: `${badge.c}55`, background: `${badge.c}1a` }}
-                    >
-                      {badge.t}
-                    </span>
-                  )}
-                </div>
-                <p className="line-clamp-2 text-xs font-medium text-[#f0ebe0] leading-snug">{name}</p>
-                <div className="flex items-center justify-between gap-1 text-[10px]">
-                  <span className="rounded border border-[#2a2520] px-1.5 py-0.5 text-[9px] text-[#9e9484]">{type}</span>
-                  <span className="truncate text-[#9e9484]">{cat}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+    <a href="/app?signup" onClick={handleNav} onPointerEnter={preloadApp} onFocus={preloadApp} className={className}>
+      Create your vault
+      <ArrowRight size={18} aria-hidden="true" />
+    </a>
   );
+}
+
+function DownloadLink({ className = SECONDARY }: { className?: string }) {
+  return (
+    <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className={className}>
+      <Download size={18} aria-hidden="true" />
+      Download for Windows
+    </a>
+  );
+}
+
+/** On phones each section is a divider sheet; this is the tab that sticks out of it. */
+function SheetTab({ Icon, at }: { Icon: React.ElementType; at: "left" | "middle" | "right" }) {
+  const left = { left: "24px", middle: "calc(50% - 42px)", right: "calc(100% - 108px)" }[at];
+  return <span aria-hidden="true" className="sheet-tab" style={{ "--tab": left } as React.CSSProperties}><Icon size={20} /></span>;
 }
 
 /* ── Navbar ───────────────────────────────────────────────────────────── */
 
 const NAV_LINKS = [
-  { href: "#features", label: "Features" },
-  { href: "#what",     label: "Categories" },
-  { href: "#how",      label: "How it works" },
+  { href: "#documents", label: "Documents" },
+  { href: "#expiry",    label: "Reminders" },
+  { href: "#security",  label: "Security" },
+  { href: "#questions", label: "Questions" },
 ] as const;
 
 function Navbar() {
@@ -286,13 +58,9 @@ function Navbar() {
 
   useEffect(() => {
     if (!menuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
     const onDocClick = (e: MouseEvent) => {
-      if (navRef.current && !navRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
+      if (!navRef.current?.contains(e.target as Node)) setMenuOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("mousedown", onDocClick);
@@ -303,64 +71,41 @@ function Navbar() {
   }, [menuOpen]);
 
   return (
-    <header
-      ref={navRef}
-      className="sticky top-0 z-50 border-b border-[#221e1a] transition-colors duration-200"
-      style={{
-        background: "rgba(15,14,12,0.92)",
-        backdropFilter: "blur(14px)",
-      }}
-    >
-      <div className="relative mx-auto flex h-14 max-w-5xl items-center px-6">
-        <a
-          href="#top"
-          className="flex shrink-0 items-center gap-2 rounded-md px-1 no-underline transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-          style={{ color: "#f0ebe0" }}
-        >
-          <TresorIcon size={18} className="text-[#E8A020]" />
-          <span className="text-[14px] font-semibold tracking-tight">Tresor</span>
+    <header ref={navRef} className="sheet-theme sticky top-0 z-50 border-b border-border bg-background max-sm:border-none">
+      <div className={`${WRAP} flex h-[64px] items-center gap-[8px]`}>
+        <a href="#top" className={`mr-auto flex min-h-[44px] items-center gap-[9px] rounded-[6px] text-foreground no-underline ${FOCUS}`}>
+          <TresorIcon size={22} className="text-primary" />
+          <span className="font-display text-[22px] font-extrabold tracking-[-0.02em]">Tresor</span>
         </a>
 
-        <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0.5 md:flex" aria-label="Main">
+        <nav className="mr-[12px] hidden items-center md:flex" aria-label="Main">
           {NAV_LINKS.map(({ href, label }) => (
-            <a key={href} href={href} className="nav-link rounded-md px-3 py-2 text-[13px] font-medium transition-colors">
+            <a key={href} href={href} className="nav-link flex min-h-[44px] items-center rounded-[8px] px-[14px] text-[15px] font-medium no-underline transition-colors">
               {label}
             </a>
           ))}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMenuOpen(o => !o)}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#2a2520] bg-transparent text-[#c5b89a] transition-colors hover:bg-[#1a1815] md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-          >
-            {menuOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
-          </button>
-          <a
-            href="/app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shimmer-btn inline-flex h-9 min-w-[120px] items-center justify-center gap-1.5 rounded-lg px-4 text-[13px] font-semibold text-[#0f0e0c] no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-            aria-label="Open Tresor web vault in a new tab"
-          >
-            Open Vault
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </div>
+        <a href="/app" onClick={handleNav} onPointerEnter={preloadApp} onFocus={preloadApp}
+          className={`${SECONDARY} !min-h-[44px] !px-[18px] !text-[15px]`}>
+          Log in
+        </a>
+        <button
+          type="button"
+          onClick={() => setMenuOpen(o => !o)}
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={menuOpen}
+          className={`-mr-[10px] flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent text-foreground md:hidden ${FOCUS}`}
+        >
+          {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+        </button>
       </div>
 
       {menuOpen && (
-        <nav className="mx-auto flex max-w-5xl flex-col px-6 pb-3 md:hidden" aria-label="Mobile Main">
+        <nav className={`${WRAP} flex flex-col pb-[12px] md:hidden`} aria-label="Mobile">
           {NAV_LINKS.map(({ href, label }) => (
-            <a
-              key={href}
-              href={href}
-              onClick={() => setMenuOpen(false)}
-              className="nav-link rounded-md px-3 py-3 text-[14px] font-medium transition-colors"
-            >
+            <a key={href} href={href} onClick={() => setMenuOpen(false)}
+              className="nav-link flex min-h-[48px] items-center rounded-[8px] px-[8px] text-[17px] font-medium no-underline">
               {label}
             </a>
           ))}
@@ -370,288 +115,444 @@ function Navbar() {
   );
 }
 
+/* ── Colors ───────────────────────────────────────────────────────────── */
+
+type Shot = "vault-desktop" | "vault-phone" | "scan-phone";
+
+/** Every screenshot exists in all eleven app themes. */
+const shot = (name: Shot, theme: Theme) => `/landing/${name}-${theme}.webp`;
+
+/** Loads the screenshot at the top of the page, so it is ready when the color changes. */
+async function preloadShot(theme: Theme): Promise<void> {
+  const image = new Image();
+  image.src = shot("vault-phone", theme);
+  // A failed picture must not stop the color from changing
+  await image.decode().catch(() => {});
+}
+
+/** The app's own themes. Picking one recolors the page, and the vault opens in it. */
+function ThemeChooser({ theme, onChange }: { theme: Theme; onChange: (t: Theme) => void }) {
+  return (
+    <div className="mt-[28px] sm:mt-[36px]">
+      <p className="text-[15px] text-muted-foreground" id="theme-label">
+        Choose your color: <span role="status" className="font-semibold text-foreground">{THEMES[theme].label}</span>
+      </p>
+      <div role="group" aria-labelledby="theme-label"
+        className="no-scrollbar -mx-[20px] mt-[6px] flex overflow-x-auto px-[14px] sm:-ml-[6px] sm:mr-0 sm:flex-wrap sm:px-0">
+        {[...LIGHT_THEMES, ...DARK_THEMES].map(t => (
+          <button key={t} type="button" onClick={() => onChange(t)} onPointerEnter={() => void preloadShot(t)} aria-pressed={theme === t}
+            aria-label={THEMES[t].label} title={THEMES[t].label}
+            className="group flex h-[48px] w-[46px] sm:w-[42px] shrink-0 cursor-pointer items-center justify-center border-none bg-transparent p-0 outline-none">
+            <span aria-hidden="true"
+              className={`flex h-[32px] w-[32px] items-center justify-center rounded-full border border-muted-foreground/60 group-focus-visible:ring-2 group-focus-visible:ring-primary group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background ${theme === t ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""}`}
+              style={{ background: swatch(t) }} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /* ── Hero ─────────────────────────────────────────────────────────────── */
 
-function HeroSection() {
-  const { canInstall, install } = useInstallPrompt();
+/** Documents fanned out behind the phone. They slide out from behind it once, on load. */
+const FAN = [
+  { Paper: BirthCertificate, place: "fan-paper left-[14px] top-[36px] [--turn:-11deg] [--from:170px]" },
+  { Paper: PassportCover,    place: "fan-paper left-[392px] top-[18px] [--turn:9deg] [--from:-150px]" },
+  { Paper: DriversLicense,   place: "fan-paper left-[-22px] top-[352px] [--turn:-5deg] [--from:190px]" },
+  { Paper: HealthInsurance,  place: "fan-paper left-[338px] top-[368px] [--turn:7deg] [--from:-170px]" },
+];
 
+function HeroSection({ theme, onThemeChange }: { theme: Theme; onThemeChange: (t: Theme) => void }) {
   return (
-    <section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-6 pb-0 pt-20 text-center">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{ backgroundImage: "radial-gradient(rgba(232,160,32,0.06) 1px, transparent 1px)", backgroundSize: "28px 28px" }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-1/3 h-[480px] w-[700px] -translate-x-1/2 -translate-y-1/2 rounded-full"
-        style={{ background: `radial-gradient(closest-side, ${AMBER_GLOW}, transparent)` }}
-      />
-
-      <div className="relative flex max-w-3xl flex-col items-center gap-6">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#2a2520] bg-[#1a1815] px-4 py-1.5 text-xs font-medium text-[#a89f91]">
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: AMBER }} aria-hidden="true" />
-          Your personal document treasury
-        </div>
-
-        <h1 className="text-4xl font-bold leading-[1.08] tracking-tight text-[#f0ebe0] sm:text-5xl md:text-[3.75rem]">
-          Every document,
-          <br />
-          <span
-            className="bg-clip-text text-transparent"
-            style={{ backgroundImage: `linear-gradient(135deg, ${AMBER}, #f5c842)` }}
-          >
-            in one safe place.
-          </span>
-        </h1>
-
-        <p className="max-w-xl text-lg leading-relaxed text-[#a89f91]">
-          Tresor organizes your passports, insurance cards, contracts,
-          and medical records — tracks what's missing, alerts you when
-          things expire, and keeps everything locked by your password.
-        </p>
-
-        <div className="flex flex-col items-center gap-3 sm:flex-row">
-          <a
-            href="/app"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open Tresor web vault in a new tab"
-            className="shimmer-btn inline-flex min-h-[44px] items-center gap-2 rounded-[8px] px-6 text-[0.9375rem] font-semibold text-[#0f0e0c] no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-          >
-            Open Your Vault
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </a>
-          <a
-            href={DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Download Tresor — desktop app"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[#2a2520] bg-transparent px-6 text-[0.9375rem] font-medium text-[#f0ebe0] no-underline transition-colors hover:border-[#3a3530] hover:bg-[#1a1815] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Download Desktop
-          </a>
-        </div>
-
-        <p className="max-w-md text-xs leading-relaxed text-[#9e9484]">
-          On first launch Windows may say “Windows protected your PC”. Tresor is open-source and
-          unsigned — click <span className="font-semibold text-[#f0ebe0]">More info → Run anyway</span> to continue.
-        </p>
-
-        {canInstall && (
-          <button
-            type="button"
-            onClick={install}
-            className="inline-flex min-h-[44px] items-center rounded px-3 text-xs text-[#a89f91] underline underline-offset-4 transition-colors hover:text-[#f0ebe0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-          >
-            Or install the web app on this device — works offline
-          </button>
-        )}
-
-        {isIos && (
-          <p className="text-xs text-[#9e9484]">
-            On iPhone or iPad: tap <span className="font-medium text-[#f0ebe0]">Share</span>, then
-            <span className="font-medium text-[#f0ebe0]"> Add to Home Screen</span> to install Tresor — works offline.
+    <section className="sheet-theme relative overflow-hidden max-sm:pb-[88px]">
+      <div className={`${WRAP} grid grid-cols-[minmax(0,1fr)] items-center pt-[24px] sm:pt-[56px] lg:grid-cols-[minmax(0,1fr)_470px] lg:gap-[24px] xl:grid-cols-[minmax(0,1fr)_570px] lg:pb-[56px] lg:pt-[36px]`}>
+        <div className="max-lg:contents lg:relative lg:z-10">
+          <h1 className="font-display text-balance text-[clamp(46px,15.6vw,68px)] max-sm:leading-[0.9] font-extrabold leading-[0.95] tracking-[-0.035em] text-foreground sm:text-[84px] lg:text-[68px] xl:text-[88px]">
+            Every document, <span className="block text-primary">in one safe place.</span>
+          </h1>
+          <p className={`${BODY} mt-[18px] sm:mt-[26px] sm:text-[19px]`}>
+            Your passport, PhilHealth, SSS and the rest of the family's papers. Tresor shows
+            what you have, what's missing, and what's about to expire.
           </p>
-        )}
+          <div id="hero-start" className="mt-[26px] flex flex-col gap-[12px] sm:mt-[32px] sm:flex-row">
+            <CreateVaultLink />
+            <DownloadLink className={`${SECONDARY} max-md:hidden`} />
+          </div>
+          <p className="mt-[16px] text-[15px] text-muted-foreground">Free. Works in your browser, on your phone, and on Windows.</p>
+          <div className="relative max-lg:order-2"><ThemeChooser theme={theme} onChange={onThemeChange} /></div>
+        </div>
+
+        {/* Laid out once at 620px wide, then scaled as a whole */}
+        <div className="relative mx-auto mt-[24px] h-[470px] w-full max-w-[620px] max-lg:order-1 lg:mt-0 sm:h-[600px] lg:h-[456px] xl:h-[552px]">
+          <div className="absolute left-1/2 top-0 h-[600px] w-[620px] origin-top -translate-x-1/2 max-sm:scale-[0.8] lg:scale-[0.76] xl:scale-[0.92]">
+            <Rosette className="absolute left-1/2 top-1/2 h-[660px] w-[660px] -translate-x-1/2 -translate-y-1/2 text-primary opacity-40" />
+            {FAN.map(({ Paper, place }, i) => (
+              <div key={i} className={`absolute drop-shadow-[0_14px_22px_rgba(0,0,0,0.28)] ${place}`}><Paper /></div>
+            ))}
+            <img
+              src={shot("vault-phone", theme)} width={390} height={830} fetchPriority="high"
+              alt="Tresor on a phone: nine documents in one list, with a passport marked Expiring and a driver's license marked Expired."
+              className="absolute left-1/2 top-[14px] h-auto w-[268px] -translate-x-1/2 rounded-[36px] border-[7px] border-[#1d1b19] bg-[#1d1b19] shadow-[0_30px_60px_rgba(0,0,0,0.35)]"
+            />
+          </div>
+        </div>
       </div>
-
-      <AppMockup />
-
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-40"
-        style={{ background: "linear-gradient(to top, #0f0e0c, transparent)" }}
-      />
     </section>
   );
 }
 
-/* ── Features ─────────────────────────────────────────────────────────── */
+/* ── Documents ────────────────────────────────────────────────────────── */
 
-function FeaturesSection() {
+// "Other Documents" is a catch-all, not a paper anyone can be missing
+const CATCH_ALL = "Other Documents";
+const CHECKLIST = PERSONAL_DOCS.filter(d => d.name !== CATCH_ALL);
+
+/** What the visitor still lacks, named once the list is short enough to read. */
+function checklistSummary(missing: string[]): string {
+  if (missing.length === 0) return "That's all of them. Now keep them somewhere you can find them.";
+  if (missing.length > 6) return `${missing.length} still to sort out.`;
+  return `Still to sort out: ${missing.join(", ")}.`;
+}
+
+/** An empty slot that becomes a sheet of colored paper once you say you have it. */
+function PaperSlot({ doc: { name, Icon, hue }, checked, onToggle }: {
+  doc: typeof CHECKLIST[number]; checked: boolean; onToggle: () => void;
+}) {
   return (
-    <section id="features" className="px-6 py-24">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-14 text-center">
-          <p className="mb-3 text-sm font-medium uppercase tracking-widest" style={{ color: AMBER }}>Features</p>
-          <h2 className="text-3xl font-bold tracking-tight text-[#f0ebe0] sm:text-4xl">
-            More than just storage
-          </h2>
-          <p className="mt-4 text-[#a89f91]">
-            Tresor knows what documents matter and keeps you on top of all of them.
+    <label style={hueStyle(hue)}
+      className={`paper-slot relative flex h-[82px] cursor-pointer select-none justify-between gap-[14px] overflow-hidden rounded-[18px] border-2 px-[16px] pt-[17px] text-[17px] sm:flex-col sm:gap-0 sm:rounded-[14px] font-semibold leading-[1.2] has-focus-visible:ring-2 has-focus-visible:ring-primary has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-card sm:h-[150px] sm:p-[14px] sm:text-[16px] ${
+        checked ? "cat-fill border-transparent" : "cat-line cat-tint border-dashed text-foreground"}`}>
+      {checked && <PaperTexture className="opacity-35" />}
+      <span className="relative flex items-start justify-between max-sm:contents">
+        <span className={checked ? "" : "cat-ink"} aria-hidden="true"><Icon size={26} /></span>
+        <span aria-hidden="true" className={`relative flex h-[24px] w-[24px] shrink-0 items-center max-sm:order-2 justify-center rounded-full border-2 ${checked ? "border-white bg-white" : "cat-line"}`}>
+          {checked && <Check size={14} strokeWidth={3.5} className="text-black" />}
+        </span>
+      </span>
+      <span className="relative max-sm:order-1 max-sm:flex-1 max-sm:pt-[3px]">{name}</span>
+      <input type="checkbox" checked={checked} onChange={onToggle} className="sr-only scroll-my-[160px]" />
+    </label>
+  );
+}
+
+function DocumentsSection() {
+  const [have, setHave] = useState<ReadonlySet<string>>(new Set());
+
+  function toggle(name: string) {
+    setHave(prev => {
+      const next = new Set(prev);
+      if (!next.delete(name)) next.add(name);
+      return next;
+    });
+  }
+
+  return (
+    <section id="documents" className="scroll-mt-[64px] sheet bg-card sm:py-[104px]">
+      <SheetTab Icon={FolderOpen} at="left" />
+      <div className={WRAP}>
+        <div className="grid gap-[24px] max-sm:contents lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-end lg:gap-[72px]">
+          <div>
+            <h2 className={H2}>Set up for the papers you get asked for here</h2>
+            <p className={`${BODY} mt-[18px]`}>
+              {CATEGORY_COUNT} categories are ready when you sign up, including one for
+              everything else, and you can add your own.
+              Which ones could you find today?
+            </p>
+          </div>
+          <div role="status" className="min-h-[60px] max-sm:sticky max-sm:top-[64px] max-sm:z-10 max-sm:-mx-[20px] max-sm:mt-[14px] max-sm:min-h-[72px] max-sm:bg-card max-sm:px-[20px] max-sm:py-[12px] lg:min-h-[84px]"><ChecklistResult have={have} /></div>
+        </div>
+        <ul className="m-0 mt-[28px] grid list-none gap-[8px] p-0 max-sm:mt-[8px] max-sm:gap-0 max-sm:[&>li+li]:-mt-[20px] sm:mt-[40px] sm:grid-cols-4 sm:gap-[14px] lg:grid-cols-7">
+          {CHECKLIST.map(doc => (
+            <li key={doc.name}><PaperSlot doc={doc} checked={have.has(doc.name)} onToggle={() => toggle(doc.name)} /></li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function ChecklistResult({ have }: { have: ReadonlySet<string> }) {
+  if (have.size === 0) return <p className="text-[17px] text-muted-foreground">Tap what you have. Nothing here is saved or sent.</p>;
+  return (
+    <>
+      <p className="font-display text-[30px] font-extrabold leading-none tracking-[-0.02em] text-foreground sm:text-[38px]">You have {have.size} of {CHECKLIST.length}</p>
+      <p className="mt-[10px] max-w-[46ch] text-[16px] max-sm:mt-[4px] max-sm:line-clamp-2 max-sm:text-[15px] leading-[1.5] text-muted-foreground">
+        {checklistSummary(CHECKLIST.filter(d => !have.has(d.name)).map(d => d.name))}
+      </p>
+    </>
+  );
+}
+
+/* ── Expiry ───────────────────────────────────────────────────────────── */
+
+const STAMPS = {
+  active:  { text: "Active",   tone: "green" },
+  warning: { text: "Expiring", tone: "amber" },
+  archive: { text: "Expired",  tone: "red" },
+} as const;
+
+/** "17 JAN 2027", the way passports print it. */
+const passportDate = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
+
+function ExpirySection() {
+  const [date, setDate] = useState("");
+  const result = previewExpiry(date);
+  const status = result ? docStatus(date) : null;
+
+  return (
+    <section id="expiry" style={hueStyle(18)} className="sheet sheet-paper relative scroll-mt-[64px] sm:overflow-hidden sm:py-[104px]">
+      <SheetTab Icon={BellRing} at="middle" />
+      <div className={`${WRAP} grid items-center gap-[36px] lg:grid-cols-[minmax(0,1fr)_560px] lg:gap-[56px]`}>
+        <div>
+          <h2 className={H2}>Find out {EXPIRY_WARNING_DAYS} days early, not at the counter</h2>
+          <p className={`${BODY} mt-[18px]`}>
+            Add an expiry date and Tresor marks the document as it gets close. The Windows app
+            also reminds you once a day while it's running, if anything is expiring or expired.
           </p>
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-          {features.map((f) => (
-            <div
-              key={f.title}
-              className="group relative overflow-hidden rounded-[10px] border border-[#1e1c18] bg-[#141210] p-6 transition-all duration-300 hover:-translate-y-1 hover:border-[rgba(232,160,32,0.4)] hover:shadow-[0_12px_24px_-8px_rgba(0,0,0,0.5),0_0_20px_-6px_rgba(232,160,32,0.12)]"
-            >
-              <div
-                aria-hidden="true"
-                className="absolute inset-x-0 top-0 h-px opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-                style={{ background: `linear-gradient(90deg, transparent, ${AMBER}, transparent)` }}
-              />
-              <div className="mb-5 flex items-center justify-between">
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-[8px] transition-transform duration-300 group-hover:scale-110"
-                  style={{ background: AMBER_DIM }}
-                >
-                  <f.icon className="h-5 w-5" style={{ color: AMBER }} strokeWidth={1.75} aria-hidden="true" />
-                </div>
-                <span className="rounded-full border border-[#2a2520] bg-[#1a1815] px-2.5 py-0.5 text-[10px] font-medium tracking-wide text-[#a89f91] transition-colors group-hover:border-[rgba(232,160,32,0.4)] group-hover:text-[#E8A020]">
-                  {f.tag}
-                </span>
-              </div>
-              <h3 className="mb-2 text-base font-semibold text-[#f0ebe0] transition-colors group-hover:text-white">{f.title}</h3>
-              <p className="text-sm leading-relaxed text-[#a89f91]">{f.body}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ── Categories ───────────────────────────────────────────────────────── */
-
-function CategoriesSection() {
-  return (
-    <section id="what" className="px-6 py-16">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-12 text-center">
-          <h2 className="text-3xl font-bold tracking-tight text-[#f0ebe0]">
-            {CATEGORY_COUNT} categories, already set up
-          </h2>
-          <p className="mt-3 text-[#a89f91]">
-            Tresor comes with every category you'll ever need. Just attach your files.
-          </p>
-        </div>
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
-          {categories.map((c) => (
-            <div
-              key={c.label}
-              title={`${c.label}: ${c.example}`}
-              className="group flex cursor-default flex-col items-center gap-2 rounded-[8px] border border-[#1e1c18] bg-[#141210] px-3 py-4 transition-all duration-200 hover:-translate-y-1 hover:border-[rgba(232,160,32,0.4)] hover:shadow-[0_8px_20px_-4px_rgba(232,160,32,0.14)]"
-            >
-              <c.icon
-                className="h-5 w-5 text-[#9e9484] transition-all duration-200 group-hover:scale-110 group-hover:text-[#E8A020]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span className="text-xs font-medium text-[#d5ccc0] transition-colors group-hover:text-[#f0ebe0]">{c.label}</span>
-              <span className="text-[10px] text-[#9e9484] transition-colors group-hover:text-[#a89f91] truncate max-w-full text-center">
-                {c.example.split(",")[0]}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ── How it works ─────────────────────────────────────────────────────── */
-
-function HowItWorksSection() {
-  return (
-    <section id="how" className="px-6 py-24">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-16 text-center">
-          <p className="mb-3 text-sm font-medium uppercase tracking-widest" style={{ color: AMBER }}>How it works</p>
-          <h2 className="text-3xl font-bold tracking-tight text-[#f0ebe0] sm:text-4xl">
-            Set up in minutes
-          </h2>
-        </div>
-        <ol className="grid grid-cols-1 gap-8 md:grid-cols-3">
-          {steps.map((step, i) => (
-            <li
-              key={step.n}
-              className="group relative flex flex-col items-center gap-4 text-center md:items-start md:text-left"
-            >
-              {i !== steps.length - 1 && (
-                <div
-                  aria-hidden="true"
-                  className="absolute right-[-12px] top-5 hidden h-px w-1/2 md:block"
-                  style={{ background: "linear-gradient(90deg, #2a2520, transparent)" }}
-                />
-              )}
-              <div
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border text-sm font-bold tabular-nums transition-all duration-300 group-hover:scale-110"
-                style={{ borderColor: "rgba(232,160,32,0.4)", background: AMBER_DIM, color: AMBER }}
-                aria-hidden="true"
-              >
-                {step.n}
-              </div>
-              <div>
-                <p className="mb-1.5 font-semibold text-[#f0ebe0]">{step.label}</p>
-                <p className="text-sm leading-relaxed text-[#a89f91]">{step.detail}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-/* ── CTA ──────────────────────────────────────────────────────────────── */
-
-function CtaSection() {
-  return (
-    <section className="px-6 py-24">
-      <div
-        className="relative mx-auto max-w-5xl overflow-hidden rounded-[16px] border border-[#2a2520]"
-        style={{ background: "linear-gradient(135deg, #1a1815 0%, #0f0e0c 100%)" }}
-      >
-        {[10, 30, 50, 70, 90].map(pos => (
-          <div
-            key={pos}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 w-px"
-            style={{ left: `${pos}%`, background: `linear-gradient(to bottom, transparent, ${AMBER_GLOW}, transparent)` }}
+          <label htmlFor="try-expiry" className="mt-[32px] block text-[17px] font-semibold text-foreground">When does your passport expire?</label>
+          <input
+            id="try-expiry" type="date" min="1990-01-01" max="2099-12-31" value={date}
+            onChange={e => setDate(e.target.value)}
+            className={`mt-[10px] block h-[56px] w-full max-w-[400px] rounded-[12px] border border-muted-foreground bg-secondary px-[16px] text-[18px] text-foreground ${FOCUS}`}
           />
-        ))}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full"
-          style={{ background: `radial-gradient(closest-side, ${AMBER_GLOW}, transparent)` }}
-        />
-
-        <div className="relative flex flex-col items-center gap-6 px-8 py-20 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-[14px]" style={{ background: AMBER_DIM }}>
-            <TresorIcon size={30} className="text-[#E8A020]" />
-          </div>
-          <h2 className="text-3xl font-bold tracking-tight text-[#f0ebe0] sm:text-4xl">
-            Start your vault today.
-          </h2>
-          <p className="max-w-md text-[#a89f91]">
-            Free on web and desktop. Your documents, organized and protected.
+          <p role="status" className="mt-[12px] min-h-[50px] max-w-[48ch] text-[16px] leading-[1.55] text-muted-foreground">
+            {result ?? "Pick the date and watch the passport. It stays on this page."}
           </p>
-          <div className="flex flex-col items-center gap-3 sm:flex-row">
-            <a
-              href="/app"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open Tresor web vault in a new tab"
-              className="shimmer-btn inline-flex min-h-[44px] items-center gap-2 rounded-[8px] px-6 text-[0.9375rem] font-semibold text-[#0f0e0c] no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-            >
-              Open Your Vault
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </a>
-            <a
-              href={DOWNLOAD_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Download Tresor — desktop app"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border border-[#2a2520] bg-transparent px-6 text-[0.9375rem] font-medium text-[#f0ebe0] no-underline transition-colors hover:bg-[#1a1815] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Download Desktop
-            </a>
+        </div>
+
+        <div className="relative h-[352px] sm:h-[440px]" aria-hidden="true">
+          <div className="absolute left-1/2 top-0 h-[440px] w-[560px] origin-top -translate-x-1/2 max-sm:scale-[0.8]">
+            <Rosette className="absolute left-1/2 top-1/2 h-[480px] w-[480px] sm:h-[640px] sm:w-[640px] -translate-x-1/2 -translate-y-1/2 text-primary opacity-30" />
+            <div className="absolute left-0 top-[14px] -rotate-[8deg] drop-shadow-[0_12px_18px_rgba(0,0,0,0.25)]">
+              <DriversLicense />
+              <Stamp text="Expired" tone="red" className="absolute left-[8px] top-[78px] -rotate-[9deg]" />
+            </div>
+            <div className="absolute right-0 top-[0px] rotate-[7deg] drop-shadow-[0_12px_18px_rgba(0,0,0,0.25)]">
+              <HealthInsurance className="h-[176px] w-[280px]" />
+              <Stamp text="Active" tone="green" className="absolute left-[8px] top-[64px] rotate-[6deg]" />
+            </div>
+            <div className="absolute left-[72px] top-[164px] -rotate-2 drop-shadow-[0_22px_30px_rgba(0,0,0,0.35)]">
+              <PassportPage expiry={status ? passportDate(date) : "DD MMM YYYY"} className="h-[276px] w-[400px]" />
+              {status && (
+                <Stamp key={date} {...STAMPS[status]} className="stamp-in absolute right-[12px] top-[180px] -rotate-[6deg] !text-[30px]" />
+              )}
+            </div>
           </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── Scan and kits ────────────────────────────────────────────────────── */
+
+const KIT_PAPERS = [
+  { Paper: NationalId,       place: "left-[96px] top-[6px] rotate-[7deg]" },
+  { Paper: BirthCertificate, place: "left-[34px] top-[22px] -rotate-[7deg]" },
+  { Paper: PassportCover,    place: "left-[136px] top-[40px] rotate-[3deg]" },
+];
+
+const PANEL = "sheet relative sm:overflow-hidden sm:rounded-[24px] sm:max-lg:w-[88%] sm:max-lg:max-w-[460px] max-lg:shrink-0 max-lg:snap-center";
+
+function PaperworkSection({ theme }: { theme: Theme }) {
+  return (
+    <section className="max-sm:contents sm:pb-[104px]">
+      <div role="group" aria-label="Scanning and kits" tabIndex={0}
+        className={`${WRAP} no-scrollbar flex gap-[12px] outline-none max-sm:contents max-lg:snap-x max-lg:snap-mandatory max-lg:overflow-x-auto lg:grid lg:grid-cols-[1.15fr_1fr] lg:gap-[20px] ${FOCUS}`}>
+        <div style={hueStyle(150)} className={`${PANEL} sheet-paper sm:bg-primary sm:text-primary-foreground max-sm:!pb-0`}>
+          <SheetTab Icon={Camera} at="right" />
+          <PaperTexture className="max-sm:hidden opacity-25 [mask-image:linear-gradient(transparent_36%,black_56%)]" />
+          <div className="relative px-[20px] sm:p-[40px] sm:pb-0">
+            <h2 className="font-display text-balance text-[32px] font-extrabold leading-none tracking-[-0.03em] sm:text-[46px]">Take a photo. The date fills itself in.</h2>
+            <p className="mt-[16px] max-w-[46ch] text-pretty text-[17px] leading-[1.5]">
+              On your phone, Tresor reads the expiry date and document number from the photo.
+              That happens on your phone, and you check the details before saving.
+            </p>
+            <div className="mt-[28px] h-[470px] overflow-hidden sm:h-[440px]">
+              <img
+                src={shot("scan-phone", theme)} width={390} height={830} loading="lazy"
+                alt="The add-document form on a phone, with the expiry date and passport number filled in from a photo."
+                className="mx-auto h-auto w-[300px] rounded-[36px] border-[7px] border-[#1d1b19] bg-[#1d1b19] sm:w-[320px]"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div style={hueStyle(285)} className={`${PANEL} sheet-paper flex flex-col sm:bg-secondary`}>
+          <SheetTab Icon={Paperclip} at="left" />
+          <div className="px-[20px] sm:p-[40px] sm:pb-0">
+            <h2 className="font-display text-balance text-[32px] font-extrabold leading-none tracking-[-0.03em] text-foreground sm:text-[46px]">One PDF for the whole application</h2>
+            <p className="mt-[16px] max-w-[46ch] text-pretty text-[17px] leading-[1.5] text-muted-foreground">
+              Group what a visa, a loan or a new job asks for into a kit. Export it as a single
+              PDF, in the order you chose.
+            </p>
+          </div>
+          <div role="img" aria-label="Example kit: a birth certificate, a passport and an ID clipped together as one PDF"
+            className="relative mx-auto mt-auto h-[430px] w-[420px] max-sm:left-1/2 max-sm:mx-0 max-sm:mt-[28px] max-sm:-translate-x-1/2">
+            {KIT_PAPERS.map(({ Paper, place }, i) => (
+              <div key={i} className={`absolute drop-shadow-[0_10px_16px_rgba(0,0,0,0.25)] ${place}`}><Paper /></div>
+            ))}
+            <svg viewBox="0 0 40 110" className="absolute left-[238px] top-[-2px] h-[104px] w-[38px] rotate-[8deg] text-[#8d97a5] drop-shadow-[0_3px_3px_rgba(0,0,0,0.3)]" fill="none" stroke="currentColor" strokeWidth={4.5} strokeLinecap="round">
+              <path d="M12 32v50a9 9 0 0 0 18 0V20a13 13 0 0 0-26 0v64a17 17 0 0 0 33 4V36" />
+            </svg>
+            <div className="absolute bottom-[34px] left-[44px] flex items-center gap-[12px] rounded-[14px] bg-foreground px-[20px] py-[16px] text-[18px] font-semibold text-background shadow-[0_16px_30px_rgba(0,0,0,0.35)]">
+              <FileText size={22} className="shrink-0" /> Visa application.pdf
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── Security ─────────────────────────────────────────────────────────── */
+
+/** The files are inside the sealed envelope; the label on the outside can still be read. */
+function Envelope() {
+  return (
+    <div className="relative mx-auto w-full max-w-[520px]" aria-hidden="true">
+      <svg viewBox="0 0 520 350" className="block h-auto w-full drop-shadow-[0_22px_30px_rgba(0,0,0,0.28)]">
+        <defs><clipPath id="envelope"><rect width={520} height={350} rx={18} /></clipPath></defs>
+        <g clipPath="url(#envelope)">
+          <rect width={520} height={350} className="fill-primary" />
+          <g className="text-primary-foreground" opacity={0.22}><Waves width={520} height={350} gap={12} /></g>
+          <path d="M0 0h520L278 178a30 30 0 0 1-36 0z" className="fill-primary" />
+          <path d="M0 0L242 178a30 30 0 0 0 36 0L520 0" fill="none" className="stroke-primary-foreground" strokeWidth={2} opacity={0.55} />
+        </g>
+        <circle cx={260} cy={168} r={44} className="fill-primary-foreground" />
+        <g transform="translate(260 168) scale(0.21)" className="text-primary" opacity={0.45}><RosetteLines strokeWidth={2} /></g>
+      </svg>
+      <Lock className="absolute left-1/2 top-[48%] size-[7.5%] -translate-x-1/2 -translate-y-1/2 text-primary" strokeWidth={2.6} />
+      <div className="absolute bottom-[7%] left-[6%] rotate-[-2deg] rounded-[8px] bg-white px-[clamp(10px,3.6vw,16px)] py-[clamp(6px,2.2vw,10px)] text-[clamp(12px,3.6vw,14px)] leading-[1.4] text-[#26221d] shadow-[0_4px_10px_rgba(0,0,0,0.2)] sm:text-[16px]">
+        <span className="block font-semibold">Philippine Passport</span>
+        <span className="block whitespace-nowrap">No. P1234567A, expires 17 Jan 2027</span>
+      </div>
+    </div>
+  );
+}
+
+function SecuritySection() {
+  return (
+    <section id="security" style={hueStyle(250)} className="sheet sheet-paper scroll-mt-[64px] sm:bg-card sm:py-[104px]">
+      <SheetTab Icon={Lock} at="middle" />
+      <div className={`${WRAP} grid items-center gap-[40px] lg:grid-cols-[minmax(0,500px)_minmax(0,1fr)] lg:gap-[88px]`}>
+        <Envelope />
+        <div className="sm:max-lg:row-start-1">
+          <h2 className={H2}>What's locked, and what isn't</h2>
+          <p className={`${BODY} mt-[18px]`}>
+            Give your profile a password and its files are encrypted on your device before they
+            sync. The key is made from that password and is never sent to us.
+          </p>
+          <dl className="mt-[28px] grid gap-[24px]">
+            <div>
+              <dt className="flex items-center gap-[10px] text-[20px] font-semibold text-foreground">
+                <Lock size={20} className="shrink-0 text-primary" aria-hidden="true" /> Inside the envelope: only you can open it
+              </dt>
+              <dd className="ml-0 mt-[8px] max-w-[62ch] text-[17px] leading-[1.6] text-muted-foreground">
+                The files themselves: scans, photos and PDFs in a password-protected profile. We
+                can't read them, and we can't recover them if you forget the password.
+              </dd>
+            </div>
+            <div>
+              <dt className="flex items-center gap-[10px] text-[20px] font-semibold text-foreground">
+                <LockOpen size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" /> On the label: not encrypted
+              </dt>
+              <dd className="ml-0 mt-[8px] max-w-[62ch] text-[17px] leading-[1.6] text-muted-foreground">
+                Document names, tags, notes, dates and ID numbers, so the app can search and sort
+                them. Leave out anything you'd rather not store that way.
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-[28px] text-[16px] text-muted-foreground">
+            Read the{" "}
+            <a href="/privacy" onClick={handleNav} className={`text-link ${FOCUS}`}>privacy policy</a>
+            {" "}or{" "}
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={`text-link ${FOCUS}`}>look at the code</a>.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── Questions ────────────────────────────────────────────────────────── */
+
+const QUESTIONS = [
+  {
+    q: "Can my family use one account?",
+    a: "Yes. Make a profile for each person. Every profile has its own documents and can have its own password.",
+  },
+  {
+    q: "How do I put it on my phone?",
+    a: "Open Tresor in your phone's browser. On iPhone, tap Share, then Add to Home Screen. On Android, choose Install app or Add to Home screen from the browser menu.",
+  },
+  {
+    q: "Does it work without internet?",
+    a: "The Windows app keeps your files on your computer. On the web and on your phone, you need to be online to open or add files.",
+  },
+  {
+    q: "Why does Windows warn me when I install it?",
+    a: "Windows shows “Windows protected your PC” for apps that aren't signed with a paid certificate, and Tresor isn't. If you downloaded it from our GitHub page, choose More info, then Run anyway. You can also use Tresor in your browser instead.",
+  },
+  {
+    q: "Can I take my documents out again?",
+    a: "Yes. Download any file, or export everything as one ZIP from Backup & Restore. You can delete your account and its files from Account settings.",
+  },
+] as const;
+
+function QuestionsSection() {
+  return (
+    <section id="questions" className="sheet scroll-mt-[64px] bg-background sm:py-[112px]">
+      <SheetTab Icon={CircleHelp} at="right" />
+      <div className={`${WRAP} grid gap-[32px] lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:gap-[80px]`}>
+        <h2 className={H2}>Questions</h2>
+        <div className="border-t border-border">
+          {QUESTIONS.map(({ q, a }) => (
+            <details key={q} className="group border-b border-border">
+              <summary className={`flex min-h-[64px] cursor-pointer list-none items-center justify-between gap-[16px] rounded-[6px] py-[16px] text-[18px] font-medium text-foreground hover:text-foreground [&::-webkit-details-marker]:hidden ${FOCUS}`}>
+                {q}
+                <ChevronDown size={20} className="shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+              </summary>
+              <p className={`${BODY} pb-[24px]`}>{a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ── Closing call to action ───────────────────────────────────────────── */
+
+function StartSection({ theme }: { theme: Theme }) {
+  const [canInstall, setCanInstall] = useState(false);
+  useEffect(() => subscribeInstallPrompt(e => setCanInstall(e !== null)), []);
+
+  return (
+    <section id="start" className="sheet relative overflow-hidden bg-primary text-primary-foreground max-sm:!pb-0 sm:pt-[88px]">
+      <Rosette className="absolute -right-[200px] -top-[190px] h-[380px] w-[380px] opacity-30 sm:-right-[180px] sm:-top-[260px] sm:h-[900px] sm:w-[900px]" strokeWidth={0.8} />
+      <div className={`${WRAP} relative flex flex-col gap-[32px] lg:flex-row lg:items-end lg:justify-between`}>
+        <div>
+          <h2 className="font-display text-balance text-[44px] font-extrabold leading-[0.96] tracking-[-0.035em] sm:text-[76px]">Start with one document.</h2>
+          <p className="mt-[14px] max-w-[46ch] text-[18px] leading-[1.5]">Your passport is a good one. It takes a minute, and you'll know when it needs renewing.</p>
+        </div>
+        <div className="flex shrink-0 flex-col gap-[12px] sm:flex-row">
+          <CreateVaultLink className={`${BUTTON} start-focus bg-primary-foreground font-semibold text-primary hover:opacity-90`} />
+          <DownloadLink className={`${BUTTON} start-focus border border-primary-foreground bg-primary font-semibold text-primary-foreground hover:bg-primary-foreground hover:text-primary max-md:hidden`} />
+          {canInstall && (
+            <button type="button" onClick={() => void promptInstall()} className={`${BUTTON} start-focus cursor-pointer border border-primary-foreground bg-transparent !text-[16px] font-semibold text-primary-foreground md:hidden`}>
+              Install on this phone
+            </button>
+          )}
+        </div>
+      </div>
+      <div className={`${WRAP} relative mt-[44px] sm:mt-[64px]`}>
+        <div className="h-[190px] overflow-hidden rounded-t-[18px] border-[7px] border-b-0 border-[#1d1b19] bg-[#1d1b19] shadow-[0_-10px_50px_rgba(0,0,0,0.25)] sm:h-[420px]">
+          <img src={shot("vault-desktop", theme)} width={1240} height={800} loading="lazy"
+            alt="Tresor on a computer, with every category in a sidebar and the documents beside it."
+            className="block h-auto w-full max-sm:w-[680px] max-sm:max-w-none" />
         </div>
       </div>
     </section>
@@ -660,65 +561,18 @@ function CtaSection() {
 
 /* ── Footer ───────────────────────────────────────────────────────────── */
 
-function FooterSection() {
-  const cols = [
-    { heading: "Get Tresor", links: [{ label: "Web App", href: "/app", external: true }, { label: "Desktop App", href: DOWNLOAD_URL, external: true }] },
-    { heading: "On this page", links: [{ label: "Features", href: "#features", external: false }, { label: "Categories", href: "#what", external: false }, { label: "How it works", href: "#how", external: false }] },
-    { heading: "Legal", links: [{ label: "Privacy", href: "/privacy", external: false }] },
-  ] as const;
+const FOOTER_LINK = `inline-flex min-h-[44px] items-center rounded-[6px] text-[15px] text-muted-foreground no-underline transition-colors hover:text-foreground ${FOCUS}`;
 
+function FooterSection() {
   return (
-    <footer className="border-t border-[#1e1c18] bg-[#0c0b09] px-6 pb-10 pt-16">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-12 grid grid-cols-2 gap-10 sm:grid-cols-4">
-          <div className="col-span-2 sm:col-span-1">
-            <a
-              href="#top"
-              className="mb-4 inline-flex items-center gap-2 font-semibold text-[#f0ebe0] no-underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-            >
-              <TresorIcon size={18} className="text-[#E8A020]" />
-              Tresor
-            </a>
-            <p className="text-sm leading-relaxed text-[#9e9484]">
-              Your personal<br />document treasury.
-            </p>
-          </div>
-          {cols.map(col => (
-            <div key={col.heading}>
-              <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-widest text-[#a89f91]">
-                {col.heading}
-              </h3>
-              <ul className="flex flex-col gap-2">
-                {col.links.map(link => (
-                  <li key={link.label}>
-                    {link.external ? (
-                      <a
-                        href={link.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[32px] items-center py-1 text-sm text-[#9e9484] no-underline transition-colors hover:text-[#f0ebe0] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-                      >
-                        {link.label}
-                      </a>
-                    ) : (
-                      <a
-                        href={link.href}
-                        onClick={(e) => handleNav(e, link.href)}
-                        className="inline-flex min-h-[32px] items-center py-1 text-sm text-[#9e9484] no-underline transition-colors hover:text-[#f0ebe0] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8A020]"
-                      >
-                        {link.label}
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-[#1e1c18] pt-8 text-sm text-[#9e9484] sm:flex-row">
-          <span>© {new Date().getFullYear()} Tresor. All rights reserved.</span>
-          <span>Your personal document treasury.</span>
-        </div>
+    <footer className="bg-background py-[32px]">
+      <div className={`${WRAP} flex flex-col gap-[12px] sm:flex-row sm:items-center sm:justify-between`}>
+        <span className="text-[15px] text-muted-foreground">© {new Date().getFullYear()} Tresor. All rights reserved.</span>
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-[28px]">
+          <a href="/privacy" onClick={handleNav} className={FOOTER_LINK}>Privacy</a>
+          <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>Windows app</a>
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>GitHub</a>
+        </nav>
       </div>
     </footer>
   );
@@ -726,24 +580,74 @@ function FooterSection() {
 
 /* ── Page ─────────────────────────────────────────────────────────────── */
 
-export default function LandingPage() {
+/* ── Phone call to action ─────────────────────────────────────────────── */
+
+/** Keeps "Create your vault" in thumb reach once the hero's own button has scrolled away. */
+function PhoneStartBar() {
+  const [shown, setShown] = useState(false);
+
+  useEffect(() => {
+    const hero = document.getElementById("hero-start");
+    const start = document.getElementById("start");
+    if (!hero || !start) return;
+    // "Passed" means on screen now, or already scrolled above it
+    const passed = new Map<Element, boolean>();
+    const observer = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        const above = e.boundingClientRect.bottom <= 0;
+        passed.set(e.target, e.target === hero ? above : above || e.isIntersecting);
+      }
+      setShown(!!passed.get(hero) && !passed.get(start));
+    });
+    observer.observe(hero);
+    observer.observe(start);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div id="top" className="min-h-screen antialiased" style={{ background: "#0f0e0c", color: "#f0ebe0", fontFamily: "'Inter', system-ui, sans-serif" }}>
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-[#E8A020] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#0f0e0c]"
-      >
+    <div role="region" aria-label="Get started" inert={!shown}
+      className={`fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background px-[20px] pt-[10px] pb-[max(10px,env(safe-area-inset-bottom))] transition-transform duration-200 motion-reduce:transition-none sm:hidden ${shown ? "" : "translate-y-full"}`}>
+      <CreateVaultLink className={`${PRIMARY} w-full`} />
+    </div>
+  );
+}
+
+export default function LandingPage() {
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+
+  const picked = useRef(theme);
+
+  async function chooseTheme(next: Theme) {
+    picked.current = next;
+    // Let the page and its screenshots fade together, but never keep the visitor waiting
+    await Promise.race([preloadShot(next), new Promise(done => setTimeout(done, 300))]);
+    if (picked.current === next) fadeToTheme(next, () => setTheme(next));
+  }
+
+  // On phones the browser's own bar takes the color of the header
+  useEffect(() => {
+    const header = document.querySelector("header");
+    if (header) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(header).backgroundColor);
+    return () => applyTheme(loadTheme());
+  }, [theme]);
+
+  return (
+    <div id="top" className="landing min-h-dvh bg-background text-foreground antialiased">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-[12px] focus:top-[12px] focus:z-[100] focus:rounded-[8px] focus:bg-primary focus:px-[16px] focus:py-[10px] focus:text-[15px] focus:font-semibold focus:text-primary-foreground">
         Skip to content
       </a>
       <Navbar />
       <main id="main">
-        <HeroSection />
-        <FeaturesSection />
-        <CategoriesSection />
-        <HowItWorksSection />
-        <CtaSection />
+        <HeroSection theme={theme} onThemeChange={chooseTheme} />
+        <DocumentsSection />
+        <ExpirySection />
+        <PaperworkSection theme={theme} />
+        <SecuritySection />
+        <QuestionsSection />
+        <StartSection theme={theme} />
       </main>
       <FooterSection />
+      <PhoneStartBar />
     </div>
   );
 }

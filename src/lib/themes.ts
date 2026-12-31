@@ -1,6 +1,7 @@
-// The palette catalogue. This is pure data — every theme is a set of CSS
-// custom-property values applied to :root — so it lives outside App.tsx where
-// it was ~290 lines of noise between the real component logic.
+// The app's color themes. Each one is a hue for the neutrals, how strongly they
+// are tinted, and an accent; everything else follows from that, so no theme can
+// end up with a border, hover or text color that doesn't fit the others.
+// themes.test.ts checks every combination for readability.
 
 export type Theme =
   | "light" | "warm" | "rose" | "sky" | "sage"
@@ -12,286 +13,82 @@ export const DARK_THEMES:  Theme[] = ["night", "midnight", "forest", "ocean", "v
 export interface ThemeDef {
   label: string;
   isDark: boolean;
-  preview: [string, string];
   vars: Record<string, string>;
 }
 
-export const THEMES: Record<Theme, ThemeDef> = {
-  // ── Light group ──────────────────────────
-  light: {
-    label: "Light",
-    isDark: false,
-    preview: ["#f8f7f5", "#D97706"],
-    vars: {
-      "--background":          "oklch(0.975 0.003 75)",
-      "--foreground":          "oklch(0.15 0.008 75)",
-      "--card":                "oklch(1 0 0)",
-      "--card-foreground":     "oklch(0.15 0.008 75)",
-      "--popover":             "oklch(1 0 0)",
-      "--popover-foreground":  "oklch(0.15 0.008 75)",
-      "--primary":             "oklch(0.520 0.168 68)",
-      "--primary-foreground":  "oklch(1 0 0)",
-      "--secondary":           "oklch(0.93 0.004 78)",
-      "--secondary-foreground":"oklch(0.15 0.008 75)",
-      "--muted":               "oklch(0.94 0.003 78)",
-      "--muted-foreground":    "oklch(0.46 0.010 70)",
-      "--accent":              "oklch(0.520 0.168 68)",
-      "--accent-foreground":   "oklch(1 0 0)",
-      "--destructive":         "oklch(0.540 0.22 27)",
-      "--border":              "oklch(0.84 0.007 75)",
-      "--input":               "oklch(0.93 0.004 78)",
-      "--ring":                "oklch(0.520 0.168 68)",
-    },
-  },
-  warm: {
-    label: "Warm",
-    isDark: false,
-    preview: ["#f3ede0", "#A04800"],
-    vars: {
-      "--background":          "oklch(0.955 0.022 78)",
-      "--foreground":          "oklch(0.18 0.022 68)",
-      "--card":                "oklch(0.985 0.012 80)",
-      "--card-foreground":     "oklch(0.18 0.022 68)",
-      "--popover":             "oklch(0.985 0.012 80)",
-      "--popover-foreground":  "oklch(0.18 0.022 68)",
-      "--primary":             "oklch(0.500 0.168 54)",
-      "--primary-foreground":  "oklch(1 0 0)",
-      "--secondary":           "oklch(0.90 0.022 78)",
-      "--secondary-foreground":"oklch(0.18 0.022 68)",
-      "--muted":               "oklch(0.91 0.018 78)",
-      "--muted-foreground":    "oklch(0.46 0.018 66)",
-      "--accent":              "oklch(0.500 0.168 54)",
-      "--accent-foreground":   "oklch(1 0 0)",
-      "--destructive":         "oklch(0.505 0.22 27)",
-      "--border":              "oklch(0.82 0.024 74)",
-      "--input":               "oklch(0.90 0.022 78)",
-      "--ring":                "oklch(0.500 0.168 54)",
-    },
-  },
-  rose: {
-    label: "Rose",
-    isDark: false,
-    preview: ["#fef0f4", "#b03070"],
-    vars: {
-      "--background":          "oklch(0.975 0.010 10)",
-      "--foreground":          "oklch(0.17 0.018 350)",
-      "--card":                "oklch(0.998 0.004 350)",
-      "--card-foreground":     "oklch(0.17 0.018 350)",
-      "--popover":             "oklch(0.998 0.004 350)",
-      "--popover-foreground":  "oklch(0.17 0.018 350)",
-      "--primary":             "oklch(0.535 0.195 340)",
-      "--primary-foreground":  "oklch(1 0 0)",
-      "--secondary":           "oklch(0.93 0.012 10)",
-      "--secondary-foreground":"oklch(0.17 0.018 350)",
-      "--muted":               "oklch(0.94 0.009 10)",
-      "--muted-foreground":    "oklch(0.48 0.014 5)",
-      "--accent":              "oklch(0.535 0.195 340)",
-      "--accent-foreground":   "oklch(1 0 0)",
-      "--destructive":         "oklch(0.535 0.22 27)",
-      "--border":              "oklch(0.87 0.014 10)",
-      "--input":               "oklch(0.93 0.012 10)",
-      "--ring":                "oklch(0.535 0.195 340)",
-    },
-  },
-  sky: {
-    label: "Sky",
-    isDark: false,
-    preview: ["#f1f5fb", "#2563c4"],
-    vars: {
-      "--background":          "oklch(0.972 0.008 235)",
-      "--foreground":          "oklch(0.16 0.015 245)",
-      "--card":                "oklch(0.995 0.003 235)",
-      "--card-foreground":     "oklch(0.16 0.015 245)",
-      "--popover":             "oklch(0.995 0.003 235)",
-      "--popover-foreground":  "oklch(0.16 0.015 245)",
-      "--primary":             "oklch(0.505 0.16 248)",
-      "--primary-foreground":  "oklch(1 0 0)",
-      "--secondary":           "oklch(0.925 0.014 235)",
-      "--secondary-foreground":"oklch(0.16 0.015 245)",
-      "--muted":               "oklch(0.935 0.011 235)",
-      "--muted-foreground":    "oklch(0.47 0.018 242)",
-      "--accent":              "oklch(0.505 0.16 248)",
-      "--accent-foreground":   "oklch(1 0 0)",
-      "--destructive":         "oklch(0.535 0.22 27)",
-      "--border":              "oklch(0.855 0.016 235)",
-      "--input":               "oklch(0.925 0.014 235)",
-      "--ring":                "oklch(0.505 0.16 248)",
-    },
-  },
-  sage: {
-    label: "Sage",
-    isDark: false,
-    preview: ["#eff5ef", "#2f7d4f"],
-    vars: {
-      "--background":          "oklch(0.97 0.011 150)",
-      "--foreground":          "oklch(0.17 0.015 155)",
-      "--card":                "oklch(0.993 0.004 150)",
-      "--card-foreground":     "oklch(0.17 0.015 155)",
-      "--popover":             "oklch(0.993 0.004 150)",
-      "--popover-foreground":  "oklch(0.17 0.015 155)",
-      "--primary":             "oklch(0.490 0.13 153)",
-      "--primary-foreground":  "oklch(1 0 0)",
-      "--secondary":           "oklch(0.922 0.016 150)",
-      "--secondary-foreground":"oklch(0.17 0.015 155)",
-      "--muted":               "oklch(0.932 0.013 150)",
-      "--muted-foreground":    "oklch(0.46 0.018 152)",
-      "--accent":              "oklch(0.490 0.13 153)",
-      "--accent-foreground":   "oklch(1 0 0)",
-      "--destructive":         "oklch(0.530 0.22 27)",
-      "--border":              "oklch(0.852 0.018 150)",
-      "--input":               "oklch(0.922 0.016 150)",
-      "--ring":                "oklch(0.490 0.13 153)",
-    },
-  },
-  // ── Dark group ───────────────────────────
-  night: {
-    label: "Night",
-    isDark: true,
-    preview: ["#1c1c1a", "#E6A000"],
-    vars: {
-      "--background":          "oklch(0.11 0.003 80)",
-      "--foreground":          "oklch(0.89 0.007 80)",
-      "--card":                "oklch(0.150 0.005 80)",
-      "--card-foreground":     "oklch(0.89 0.007 80)",
-      "--popover":             "oklch(0.14 0.005 80)",
-      "--popover-foreground":  "oklch(0.89 0.007 80)",
-      "--primary":             "oklch(0.73 0.168 68)",
-      "--primary-foreground":  "oklch(0.10 0 0)",
-      "--secondary":           "oklch(0.20 0.005 80)",
-      "--secondary-foreground":"oklch(0.89 0.007 80)",
-      "--muted":               "oklch(0.19 0.005 80)",
-      "--muted-foreground":    "oklch(0.610 0.009 75.0)",
-      "--accent":              "oklch(0.73 0.168 68)",
-      "--accent-foreground":   "oklch(0.10 0 0)",
-      "--destructive":         "oklch(0.625 0.19 27)",
-      "--border":              "oklch(0.28 0.008 75)",
-      "--input":               "oklch(0.20 0.005 80)",
-      "--ring":                "oklch(0.73 0.168 68)",
-    },
-  },
-  midnight: {
-    label: "Midnight",
-    isDark: true,
-    preview: ["#0d0d1a", "#4070EE"],
-    vars: {
-      "--background":          "oklch(0.085 0.025 265)",
-      "--foreground":          "oklch(0.89 0.012 252)",
-      "--card":                "oklch(0.130 0.028 265)",
-      "--card-foreground":     "oklch(0.89 0.012 252)",
-      "--popover":             "oklch(0.120 0.028 265)",
-      "--popover-foreground":  "oklch(0.89 0.012 252)",
-      "--primary":             "oklch(0.64 0.22 255)",
-      "--primary-foreground":  "oklch(0.14 0.01 255)",
-      "--secondary":           "oklch(0.175 0.028 265)",
-      "--secondary-foreground":"oklch(0.89 0.012 252)",
-      "--muted":               "oklch(0.165 0.025 265)",
-      "--muted-foreground":    "oklch(0.595 0.016 252.0)",
-      "--accent":              "oklch(0.64 0.22 255)",
-      "--accent-foreground":   "oklch(0.14 0.01 255)",
-      "--destructive":         "oklch(0.615 0.19 27)",
-      "--border":              "oklch(0.26 0.038 265)",
-      "--input":               "oklch(0.175 0.028 265)",
-      "--ring":                "oklch(0.64 0.22 255)",
-    },
-  },
-  forest: {
-    label: "Forest",
-    isDark: true,
-    preview: ["#081510", "#28B060"],
-    vars: {
-      "--background":          "oklch(0.088 0.022 152)",
-      "--foreground":          "oklch(0.89 0.010 158)",
-      "--card":                "oklch(0.130 0.028 152)",
-      "--card-foreground":     "oklch(0.89 0.010 158)",
-      "--popover":             "oklch(0.120 0.026 152)",
-      "--popover-foreground":  "oklch(0.89 0.010 158)",
-      "--primary":             "oklch(0.62 0.20 148)",
-      "--primary-foreground":  "oklch(0.14 0.01 148)",
-      "--secondary":           "oklch(0.175 0.024 152)",
-      "--secondary-foreground":"oklch(0.89 0.010 158)",
-      "--muted":               "oklch(0.165 0.022 152)",
-      "--muted-foreground":    "oklch(0.595 0.013 150.0)",
-      "--accent":              "oklch(0.62 0.20 148)",
-      "--accent-foreground":   "oklch(0.14 0.01 148)",
-      "--destructive":         "oklch(0.615 0.19 27)",
-      "--border":              "oklch(0.26 0.032 152)",
-      "--input":               "oklch(0.175 0.024 152)",
-      "--ring":                "oklch(0.62 0.20 148)",
-    },
-  },
-  ocean: {
-    label: "Ocean",
-    isDark: true,
-    preview: ["#071820", "#18C0D8"],
-    vars: {
-      "--background":          "oklch(0.088 0.024 218)",
-      "--foreground":          "oklch(0.89 0.010 212)",
-      "--card":                "oklch(0.130 0.030 218)",
-      "--card-foreground":     "oklch(0.89 0.010 212)",
-      "--popover":             "oklch(0.120 0.028 218)",
-      "--popover-foreground":  "oklch(0.89 0.010 212)",
-      "--primary":             "oklch(0.70 0.175 196)",
-      "--primary-foreground":  "oklch(0.08 0.010 215)",
-      "--secondary":           "oklch(0.175 0.026 218)",
-      "--secondary-foreground":"oklch(0.89 0.010 212)",
-      "--muted":               "oklch(0.165 0.024 218)",
-      "--muted-foreground":    "oklch(0.595 0.015 210.0)",
-      "--accent":              "oklch(0.70 0.175 196)",
-      "--accent-foreground":   "oklch(0.08 0.010 215)",
-      "--destructive":         "oklch(0.615 0.19 27)",
-      "--border":              "oklch(0.26 0.034 215)",
-      "--input":               "oklch(0.175 0.026 218)",
-      "--ring":                "oklch(0.70 0.175 196)",
-    },
-  },
-  violet: {
-    label: "Violet",
-    isDark: true,
-    preview: ["#14101e", "#9a6cf0"],
-    vars: {
-      "--background":          "oklch(0.10 0.026 300)",
-      "--foreground":          "oklch(0.89 0.012 300)",
-      "--card":                "oklch(0.145 0.030 300)",
-      "--card-foreground":     "oklch(0.89 0.012 300)",
-      "--popover":             "oklch(0.135 0.030 300)",
-      "--popover-foreground":  "oklch(0.89 0.012 300)",
-      "--primary":             "oklch(0.67 0.19 297)",
-      "--primary-foreground":  "oklch(0.14 0.01 297)",
-      "--secondary":           "oklch(0.19 0.030 300)",
-      "--secondary-foreground":"oklch(0.89 0.012 300)",
-      "--muted":               "oklch(0.18 0.028 300)",
-      "--muted-foreground":    "oklch(0.605 0.02 300.0)",
-      "--accent":              "oklch(0.67 0.19 297)",
-      "--accent-foreground":   "oklch(0.14 0.01 297)",
-      "--destructive":         "oklch(0.620 0.19 27)",
-      "--border":              "oklch(0.27 0.040 300)",
-      "--input":               "oklch(0.19 0.030 300)",
-      "--ring":                "oklch(0.67 0.19 297)",
-    },
-  },
-  ember: {
-    label: "Ember",
-    isDark: true,
-    preview: ["#1a120c", "#e8722e"],
-    vars: {
-      "--background":          "oklch(0.105 0.013 45)",
-      "--foreground":          "oklch(0.90 0.010 55)",
-      "--card":                "oklch(0.150 0.017 45)",
-      "--card-foreground":     "oklch(0.90 0.010 55)",
-      "--popover":             "oklch(0.140 0.016 45)",
-      "--popover-foreground":  "oklch(0.90 0.010 55)",
-      "--primary":             "oklch(0.69 0.17 45)",
-      "--primary-foreground":  "oklch(0.10 0 0)",
-      "--secondary":           "oklch(0.195 0.018 45)",
-      "--secondary-foreground":"oklch(0.90 0.010 55)",
-      "--muted":               "oklch(0.185 0.016 45)",
-      "--muted-foreground":    "oklch(0.605 0.016 50.0)",
-      "--accent":              "oklch(0.69 0.17 45)",
-      "--accent-foreground":   "oklch(0.10 0 0)",
-      "--destructive":         "oklch(0.620 0.19 27)",
-      "--border":              "oklch(0.275 0.022 45)",
-      "--input":               "oklch(0.195 0.018 45)",
-      "--ring":                "oklch(0.69 0.17 45)",
-    },
-  },
+/** Lightness of each neutral surface and text, from 0 (black) to 1 (white). */
+interface Scale {
+  background: number; card: number; popover: number;
+  secondary: number; muted: number; accent: number; border: number;
+  foreground: number; mutedForeground: number;
+}
+
+const LIGHT: Scale = {
+  background: 0.97, card: 0.995, popover: 0.995,
+  secondary: 0.94, muted: 0.95, accent: 0.915, border: 0.875,
+  foreground: 0.25, mutedForeground: 0.47,
 };
+
+// Charcoal, not black: pure black makes text glare and hides cards and lines
+const DARK: Scale = {
+  background: 0.185, card: 0.222, popover: 0.24,
+  secondary: 0.27, muted: 0.255, accent: 0.31, border: 0.345,
+  foreground: 0.93, mutedForeground: 0.725,
+};
+
+function defineTheme(label: string, isDark: boolean, hue: number, tint: number, primary: string): ThemeDef {
+  const scale = isDark ? DARK : LIGHT;
+  const neutral = (lightness: number) => {
+    // Close to white there is almost no room for color before it stops being displayable
+    const chroma = Math.min(tint, (1 - lightness) * 0.5);
+    return `oklch(${lightness} ${Number(chroma.toFixed(4))} ${hue})`;
+  };
+  const foreground = neutral(scale.foreground);
+  const onAccent = isDark ? "oklch(0.2 0.015 " + hue + ")" : "oklch(1 0 0)";
+
+  return {
+    label,
+    isDark,
+    vars: {
+      "--background":             neutral(scale.background),
+      "--foreground":             foreground,
+      "--card":                   neutral(scale.card),
+      "--card-foreground":        foreground,
+      "--popover":                neutral(scale.popover),
+      "--popover-foreground":     foreground,
+      "--primary":                primary,
+      "--primary-foreground":     onAccent,
+      "--secondary":              neutral(scale.secondary),
+      "--secondary-foreground":   foreground,
+      "--muted":                  neutral(scale.muted),
+      "--muted-foreground":       neutral(scale.mutedForeground),
+      "--accent":                 neutral(scale.accent),
+      "--accent-foreground":      foreground,
+      "--destructive":            isDark ? "oklch(0.72 0.145 25)" : "oklch(0.505 0.19 27)",
+      "--destructive-foreground": onAccent,
+      "--border":                 neutral(scale.border),
+      "--input":                  neutral(scale.border),
+      "--ring":                   primary,
+    },
+  };
+}
+
+export const THEMES: Record<Theme, ThemeDef> = {
+  light:    defineTheme("Light",    false, 75,  0.004, "oklch(0.495 0.108 65)"),
+  warm:     defineTheme("Warm",     false, 75,  0.022, "oklch(0.485 0.13 42)"),
+  rose:     defineTheme("Rose",     false, 5,   0.014, "oklch(0.51 0.165 358)"),
+  sky:      defineTheme("Sky",      false, 240, 0.013, "oklch(0.49 0.13 250)"),
+  sage:     defineTheme("Sage",     false, 150, 0.015, "oklch(0.48 0.1 155)"),
+  night:    defineTheme("Night",    true,  75,  0.006, "oklch(0.79 0.148 75)"),
+  midnight: defineTheme("Midnight", true,  265, 0.03,  "oklch(0.74 0.12 260)"),
+  forest:   defineTheme("Forest",   true,  155, 0.02,  "oklch(0.76 0.13 152)"),
+  ocean:    defineTheme("Ocean",    true,  220, 0.025, "oklch(0.78 0.105 205)"),
+  violet:   defineTheme("Violet",   true,  300, 0.028, "oklch(0.76 0.12 300)"),
+  ember:    defineTheme("Ember",    true,  45,  0.016, "oklch(0.76 0.13 48)"),
+};
+
+/** Half background, half accent: shows what the theme really looks like. */
+export function swatch(theme: Theme): string {
+  const { vars } = THEMES[theme];
+  return `linear-gradient(135deg, ${vars["--background"]} 50%, ${vars["--primary"]} 50%)`;
+}

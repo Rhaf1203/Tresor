@@ -80,12 +80,37 @@ const PANEL_STEPS: Step[] = [
   },
 ];
 
+const PHONE_STEPS: Step[] = [
+  {
+    target: "tour-add",
+    title: "Add your first document",
+    body: "Tap + to scan a paper with your camera or choose a file. Tresor reads the expiry date and ID number from the photo, and you check them before saving.",
+  },
+  {
+    target: "tour-sidebar",
+    title: "Browse by category",
+    body: "Categories are ready for your passport, PhilHealth, SSS and more. A red or yellow dot means something in there has expired or is about to.",
+  },
+  {
+    target: "tour-search",
+    title: "Find anything",
+    body: "Search by name, tag or document number. Tap Expiring or Expired to see only those. Swipe the row to change the order.",
+  },
+  {
+    target: "tour-tools",
+    title: "Everything else",
+    body: "More holds your colors, layouts, backups, activity log and account. You can also lock the vault or switch profiles there.",
+  },
+];
+
+const STEPS = { classic: CLASSIC_STEPS, panel: PANEL_STEPS, phone: PHONE_STEPS };
+
 interface Rect { x: number; y: number; w: number; h: number }
 const PAD = 10;
 const TIP_W = 272;
 const TIP_H_EST = 158;
 
-export default function WalkthroughOverlay({ onDone, layout = "panel" }: { onDone: () => void; layout?: "panel" | "classic" }) {
+export default function WalkthroughOverlay({ onDone, layout = "panel" }: { onDone: () => void; layout?: keyof typeof STEPS }) {
   const [step, setStep] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -94,14 +119,14 @@ export default function WalkthroughOverlay({ onDone, layout = "panel" }: { onDon
   // height and reposition before paint. Falls back to the estimate until laid
   // out (and in environments without layout, e.g. tests).
   const [tipH, setTipH] = useState(TIP_H_EST);
-  const steps   = layout === "classic" ? CLASSIC_STEPS : PANEL_STEPS;
+  const steps   = STEPS[layout];
   const current = steps[step];
   const isLast  = step === steps.length - 1;
 
   const measure = useCallback(() => {
     // Phone and desktop can each have their own target; use the one on screen
     const els = [...document.querySelectorAll<HTMLElement>(`[data-tour="${current.target}"]`)];
-    const el = els.find(e => e.getBoundingClientRect().width > 0) ?? els[0];
+    const el = els.find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > 0; }) ?? els[0];
     if (!el) { setRect(null); return; }
     const r = el.getBoundingClientRect();
     setRect({ x: r.left, y: r.top, w: r.width, h: r.height });

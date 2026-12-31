@@ -390,7 +390,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
               <div className="flex gap-2">
                 {COLORS.map((s) => (
                   <button key={s} onClick={() => setColor(s)} aria-label={`Color ${COLORS.indexOf(s) + 1}`} aria-pressed={color === s}
-                    className={cn("w-[26px] h-[26px] rounded-full cursor-pointer p-0 transition-all border-2",
+                    className={cn("w-[26px] h-[26px] rounded-full cursor-pointer p-0 transition border-2",
                       color === s ? "border-foreground scale-110" : "border-transparent hover:scale-105")}
                     style={{ background: s }} />
                 ))}
@@ -451,8 +451,8 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
       <div className={cn("flex flex-col flex-1 overflow-hidden px-4 py-4 gap-3", webWidth)}>
         {/* Header */}
         <div>
-          <p className="text-sm font-semibold text-foreground">Select Profile</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Each profile has its own files and folders.</p>
+          <h1 className="text-sm max-sm:text-[24px] max-sm:tracking-[-0.02em] font-semibold text-foreground">Select Profile</h1>
+          <p className="text-[11px] max-sm:text-[14px] text-muted-foreground mt-0.5">Each profile has its own files and folders.</p>
         </div>
 
         {/* Profile list */}
@@ -546,7 +546,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   <div className="flex gap-1.5">
                     {COLORS.map((s) => (
                       <button key={s} onClick={() => setColor(s)} aria-label={`Color ${COLORS.indexOf(s) + 1}`} aria-pressed={color === s}
-                        className={cn("w-5 h-5 cursor-pointer p-0 transition-all rounded-full",
+                        className={cn("w-5 h-5 cursor-pointer p-0 transition rounded-full",
                           color === s ? "ring-2 ring-foreground ring-offset-1 ring-offset-card" : "")}
                         style={{ background: s, border: `1px solid ${color === s ? "transparent" : "rgba(255,255,255,0.15)"}` }} />
                     ))}
@@ -605,7 +605,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                   <a
                     href="/"
                     title="Back to Tresor website"
-                    className="flex items-center gap-1 touch:min-h-[44px] text-[10px] text-muted-foreground hover:text-foreground transition-colors no-underline cursor-pointer p-0"
+                    className="flex items-center gap-1 touch:min-h-[44px] touch:text-[14px] text-[10px] text-muted-foreground hover:text-foreground transition-colors no-underline cursor-pointer p-0"
                   >
                     ← Website
                   </a>
@@ -618,7 +618,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                 <button
                   onClick={() => setShowAccount(true)}
                   title="Account settings"
-                  className="flex items-center gap-1 touch:min-h-[44px] text-[10px] text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="flex items-center gap-1 touch:min-h-[44px] touch:text-[14px] text-[10px] text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
                   <Settings size={10} />
                   Account
@@ -631,7 +631,7 @@ export default function ProfilePicker({ profiles, onSelect, onProfilesChange, on
                 <button
                   onClick={onLogout}
                   title="Sign out"
-                  className="flex items-center gap-1 touch:min-h-[44px] text-[10px] text-muted-foreground hover:text-destructive transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="flex items-center gap-1 touch:min-h-[44px] touch:text-[14px] text-[10px] text-muted-foreground hover:text-destructive transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
                   <LogOut size={10} />
                   Sign Out
@@ -677,7 +677,7 @@ function TitleBtn({ children, onClick, isClose, label }: {
     <button onClick={onClick} aria-label={label} title={label}
       className={cn(
         "w-[28px] h-[28px] flex items-center justify-center border-none rounded-sm text-muted-foreground transition-colors cursor-pointer p-0",
-        isClose ? "hover:bg-red-900/60 hover:text-red-400" : "hover:bg-white/8 hover:text-foreground",
+        isClose ? "hover:bg-destructive! hover:text-destructive-foreground" : "hover:bg-secondary! hover:text-foreground",
       )}
       style={{ background: "transparent" }}>
       {children}
