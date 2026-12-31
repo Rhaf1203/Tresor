@@ -2,13 +2,14 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="/tresor.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
     <!-- Pinch-zoom stays enabled (WCAG 1.4.4); inputs use 16px on touch devices to prevent iOS focus-zoom instead -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#E6A000" />
-    <meta name="description" content="Tresor — an encrypted personal document vault. Track IDs, passports, and licenses, get expiry warnings, and sync across desktop and web." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <!-- Replaced at startup with the background of the chosen theme -->
+    <meta name="theme-color" content="#141210" />
+    <meta name="description" content="Keep your passport, PhilHealth, SSS and other papers in one place. See what's missing and get a warning before anything expires." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
@@ -17,16 +18,18 @@
 
     <!-- Social sharing (og:image must be an absolute URL — set VITE_SITE_URL in .env to your deployed domain) -->
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Tresor — your encrypted document vault" />
-    <meta property="og:description" content="Track IDs, passports, and licenses, get expiry warnings, and sync across desktop and web. Files are encrypted before they leave your device." />
-    <meta property="og:image" content="%VITE_SITE_URL%/icon-512.png" />
+    <meta property="og:title" content="Tresor: every document, in one safe place" />
+    <meta property="og:description" content="Keep your passport, PhilHealth, SSS and other papers in one place. See what's missing and get a warning before anything expires." />
+    <meta property="og:image" content="%VITE_SITE_URL%/landing/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="Tresor — your encrypted document vault" />
-    <meta name="twitter:description" content="Track IDs, passports, and licenses, get expiry warnings, and sync across desktop and web." />
-    <meta name="twitter:image" content="%VITE_SITE_URL%/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Tresor: every document, in one safe place" />
+    <meta name="twitter:description" content="Keep your passport, PhilHealth, SSS and other papers in one place. See what's missing and get a warning before anything expires." />
+    <meta name="twitter:image" content="%VITE_SITE_URL%/landing/share.png" />
 
-    <title>Tresor — encrypted document vault &amp; expiry tracker</title>
+    <title>Tresor: every document, in one safe place</title>
   </head>
 
   <body>

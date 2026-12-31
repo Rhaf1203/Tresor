@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "../lib/useDismiss";
-import { Theme, THEMES, LIGHT_THEMES, DARK_THEMES } from "../lib/themes";
+import { swatch, Theme, THEMES, LIGHT_THEMES, DARK_THEMES } from "../lib/themes";
 
 /** Theme swatch — split circle showing the theme's background and accent. */
 export function ThemeSwatch({ t, active, onPick }: { t: Theme; active: boolean; onPick: (t: Theme) => void }) {
@@ -18,7 +18,7 @@ export function ThemeSwatch({ t, active, onPick }: { t: Theme; active: boolean; 
             "w-7 h-7 touch:w-[44px] touch:h-[44px] rounded-full border-2 cursor-pointer p-0 transition-transform",
             active ? "border-primary scale-110" : "border-border/70 hover:scale-105",
           )}
-          style={{ background: `linear-gradient(135deg, ${THEMES[t].preview[0]} 50%, ${THEMES[t].preview[1]} 50%)` }}
+          style={{ background: swatch(t) }}
         />
       </TooltipTrigger>
       <TooltipContent side="top" className="text-[10px]">{THEMES[t].label}</TooltipContent>
@@ -45,8 +45,8 @@ export function ThemePicker({ theme, onThemeChange }: { theme: Theme; onThemeCha
         )}
       >
         <div className="flex rounded-md overflow-hidden w-8 h-[18px] shrink-0 border border-black/10">
-          <div className="flex-1" style={{ background: THEMES[t].preview[0] }} />
-          <div className="w-3" style={{ background: THEMES[t].preview[1] }} />
+          <div className="flex-1" style={{ background: THEMES[t].vars["--background"] }} />
+          <div className="w-3" style={{ background: THEMES[t].vars["--primary"] }} />
         </div>
         <span className="flex-1">{THEMES[t].label}</span>
         {active && <Check size={11} className="shrink-0 opacity-70" />}
@@ -60,7 +60,7 @@ export function ThemePicker({ theme, onThemeChange }: { theme: Theme; onThemeCha
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => setOpen(o => !o)}
             aria-label={`Theme: ${THEMES[theme].label}`} aria-expanded={open}
-            className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5">
+            className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-secondary">
             <Palette size={14} />
           </Button>
         </TooltipTrigger>

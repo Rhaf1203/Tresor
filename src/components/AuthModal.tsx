@@ -8,7 +8,7 @@ import { closeWindow, minimizeWindow } from "../lib/windowControls";
 import { isTauri } from "../lib/env";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Minus, X, Eye, EyeOff, Cloud } from "lucide-react";
+import { Minus, X, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import TresorIcon from "./TresorIcon";
 import { dragTitle } from "../lib/shared";
@@ -25,10 +25,29 @@ type Mode = "login" | "signup" | "forgot" | "recovery";
 // browser, so they must point at the deployed web app, not the desktop shell.
 const RESET_REDIRECT = `${import.meta.env.VITE_SITE_URL || window.location.origin}/app`;
 
-const MODE_HEIGHT: Record<Mode, number> = { login: 460, signup: 520, forgot: 420, recovery: 480 };
+const MODE_HEIGHT: Record<Mode, number> = { login: 460, signup: 550, forgot: 420, recovery: 480 };
+
+const HEADING: Record<Mode, { title: string; hint: string }> = {
+  login:    { title: "Welcome back",        hint: "Log in to open your vault." },
+  signup:   { title: "Create your account", hint: "It's free. Next, you'll set up your first profile." },
+  forgot:   { title: "Reset your password", hint: "We'll email you a link to choose a new one." },
+  recovery: { title: "Choose a new password", hint: "This is the password for your Tresor account." },
+};
+
+// The desktop window is a compact 360px panel; the browser has room for
+// comfortable sizes (the app's 13px root makes rem-based text too small there).
+const SIZE = isTauri
+  ? { title: "text-base", text: "text-xs", label: "text-[11px]", field: "h-9", tab: "py-1.5 text-xs" }
+  : { title: "text-[26px] tracking-[-0.02em]", text: "text-[15px]", label: "text-[14px]", field: "h-[46px] text-[16px] md:text-[16px]", tab: "min-h-[44px] text-[15px]" };
+
+/** The website's sign-up buttons link to /app?signup. */
+function initialMode(recovery: boolean): Mode {
+  if (recovery) return "recovery";
+  return new URLSearchParams(window.location.search).has("signup") ? "signup" : "login";
+}
 
 export default function AuthModal({ onAuth, recovery = false }: Props) {
-  const [mode, setMode]             = useState<Mode>(recovery ? "recovery" : "login");
+  const [mode, setMode]             = useState<Mode>(() => initialMode(recovery));
   const [email, setEmail]           = useState("");
   const [password, setPassword]     = useState("");
   const [confirmPw, setConfirmPw]   = useState("");
@@ -122,8 +141,10 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
     }
   }
 
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key !== "Enter") return;
+  // A real form, so Enter works and password managers can fill and save
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (loading) return;
     if (mode === "login")         handleLogin();
     else if (mode === "signup")   handleSignup();
     else if (mode === "forgot")   handleForgot();
@@ -133,7 +154,7 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
   const inner = (
     <div className={cn(
       "bg-background text-foreground text-[13px] flex flex-col",
-      isTauri ? "h-full overflow-hidden" : "w-full max-w-sm rounded-2xl border border-border shadow-2xl overflow-hidden",
+      isTauri ? "h-full overflow-hidden" : "w-full",
     )}>
       {/* Title bar — Tauri only */}
       {isTauri && (
@@ -153,23 +174,10 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
         </div>
       )}
 
-      <div className="px-6 py-6 flex flex-col gap-5">
-        {/* Brand */}
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/25 flex items-center justify-center">
-            <Cloud size={26} className="text-primary" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-foreground">
-              {mode === "forgot" ? "Reset Password" : mode === "recovery" ? "New Password" : "Tresor Sync"}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {mode === "login"   ? "Sign in to sync your vault"
-              : mode === "signup" ? "Create an account to get started"
-              : mode === "forgot" ? "We'll email you a link to reset it"
-              :                     "Choose a new password for your account"}
-            </p>
-          </div>
+      <form onSubmit={handleSubmit} noValidate className={cn("flex flex-col", isTauri ? "px-6 py-6 gap-5" : "gap-[24px]")}>
+        <div>
+          <h1 className={cn("font-bold text-foreground", SIZE.title)}>{HEADING[mode].title}</h1>
+          <p className={cn("text-muted-foreground mt-1", SIZE.text)}>{HEADING[mode].hint}</p>
         </div>
 
         {/* Tab switcher — login / signup only */}
@@ -178,9 +186,11 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
             {(["login", "signup"] as Mode[]).map(t => (
               <button
                 key={t}
+                type="button"
+                aria-pressed={mode === t}
                 onClick={() => switchMode(t)}
                 className={cn(
-                  "flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer border-none",
+                  SIZE.tab, "flex-1 font-medium rounded-md transition-colors cursor-pointer border-none",
                   mode === t
                     ? "bg-background text-foreground shadow-sm"
                     : "bg-transparent text-muted-foreground hover:text-foreground",
@@ -196,15 +206,15 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
         <div className="flex flex-col gap-3">
           {mode !== "recovery" && (
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-medium text-muted-foreground">Email</span>
+              <span className={cn(SIZE.label, "font-medium text-muted-foreground")}>Email</span>
               <Input
                 type="email"
+                autoComplete="email"
                 value={email}
                 autoFocus
                 onChange={e => { setEmail(e.target.value); clear(); }}
-                onKeyDown={handleKeyDown}
                 placeholder="you@example.com"
-                className="h-9 bg-secondary border-border"
+                className={cn(SIZE.field, "bg-secondary border-border")}
               />
             </label>
           )}
@@ -212,14 +222,14 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
           {mode !== "forgot" && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between">
-                <label htmlFor="auth-pw" className="text-[11px] font-medium text-muted-foreground">
+                <label htmlFor="auth-pw" className={cn(SIZE.label, "font-medium text-muted-foreground")}>
                   {mode === "recovery" ? "New Password" : "Password"}
                 </label>
                 {mode === "login" && (
                   <button
                     type="button"
                     onClick={() => switchMode("forgot")}
-                    className="relative tap text-[11px] text-primary hover:underline bg-transparent border-none cursor-pointer p-0"
+                    className={cn(SIZE.label, "relative tap text-primary hover:underline bg-transparent border-none cursor-pointer p-0")}
                   >
                     Forgot password?
                   </button>
@@ -232,56 +242,51 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
                   value={password}
                   autoFocus={mode === "recovery"}
                   onChange={e => { setPassword(e.target.value); clear(); }}
-                  onKeyDown={handleKeyDown}
-                  placeholder="••••••••"
-                  className="h-9 bg-secondary border-border pr-9"
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  aria-describedby={mode === "login" ? undefined : "auth-pw-hint"}
+                  className={cn(SIZE.field, "bg-secondary border-border pr-11")}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPw(v => !v)}
                   aria-label={showPw ? "Hide password" : "Show password"}
-                  className="tap absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
+                  className="tap absolute right-0 inset-y-0 w-10 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors bg-transparent border-none cursor-pointer p-0"
                 >
-                  {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              {mode !== "login" && <p id="auth-pw-hint" className={cn(SIZE.label, "text-muted-foreground")}>At least 8 characters</p>}
             </div>
           )}
 
           {(mode === "signup" || mode === "recovery") && (
             <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-medium text-muted-foreground">Confirm Password</span>
+              <span className={cn(SIZE.label, "font-medium text-muted-foreground")}>Confirm Password</span>
               <Input
                 type={showPw ? "text" : "password"}
                 value={confirmPw}
                 onChange={e => { setConfirmPw(e.target.value); clear(); }}
-                onKeyDown={handleKeyDown}
-                placeholder="••••••••"
-                className="h-9 bg-secondary border-border"
+                autoComplete="new-password"
+                className={cn(SIZE.field, "bg-secondary border-border")}
               />
             </label>
           )}
 
           {error && (
-            <p className="text-xs text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-md">
+            <p role="alert" className={cn(SIZE.text, "text-destructive bg-destructive/10 border border-destructive/30 px-3 py-2 rounded-md")}>
               {error}
             </p>
           )}
           {success && (
-            <p className="text-xs text-green-800 dark:text-green-400 bg-green-500/10 border border-green-500/20 px-3 py-2 rounded-md">
+            <p role="status" className={cn(SIZE.text, "text-green-800 dark:text-green-400 bg-green-500/10 border border-green-500/20 px-3 py-2 rounded-md")}>
               {success}
             </p>
           )}
         </div>
 
         <Button
-          className="w-full h-9 text-sm font-semibold"
-          onClick={
-            mode === "login"  ? handleLogin
-            : mode === "signup" ? handleSignup
-            : mode === "forgot" ? handleForgot
-            :                     handleResetPassword
-          }
+          type="submit"
+          className={cn("w-full font-semibold", SIZE.field)}
           disabled={loading}
         >
           {loading
@@ -293,25 +298,32 @@ export default function AuthModal({ onAuth, recovery = false }: Props) {
           <button
             type="button"
             onClick={() => switchMode("login")}
-            className="text-xs text-muted-foreground hover:text-foreground text-center bg-transparent border-none cursor-pointer p-0"
+            className={cn(SIZE.text, "relative tap text-muted-foreground hover:text-foreground text-center bg-transparent border-none cursor-pointer p-0")}
           >
-            ← Back to log in
+            Back to log in
           </button>
         )}
 
         {mode !== "recovery" && (
-          <p className="text-[10px] text-muted-foreground text-center">
-            Your vault files stay encrypted on your device.<br />Only metadata and encrypted files sync to the cloud.
+          <p className={cn(SIZE.label, "text-muted-foreground")}>
+            Files in a password-protected profile are encrypted before they sync. Document names and details are not.
           </p>
         )}
-      </div>
+      </form>
     </div>
   );
 
   if (!isTauri) {
     return (
-      <div className="h-dvh flex overflow-y-auto bg-background p-4">
-        <div className="m-auto w-full max-w-sm">{inner}</div>
+      <div className="h-dvh flex flex-col overflow-y-auto bg-background px-[20px] sm:px-[32px]">
+        <header>
+          <a href="/" title="Back to the Tresor website"
+            className="mt-[10px] inline-flex min-h-[44px] items-center gap-[9px] rounded-[6px] text-[18px] font-semibold text-foreground no-underline outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <TresorIcon size={22} className="text-primary" />
+            Tresor
+          </a>
+        </header>
+        <main className="m-auto w-full max-w-[400px] py-[32px]">{inner}</main>
       </div>
     );
   }
@@ -325,7 +337,7 @@ function TitleBtn({ children, onClick, isClose, label }: {
     <button onClick={onClick} aria-label={label} title={label}
       className={cn(
         "w-[28px] h-[28px] flex items-center justify-center border-none rounded-sm text-muted-foreground transition-colors cursor-pointer p-0",
-        isClose ? "hover:bg-red-900/60 hover:text-red-400" : "hover:bg-white/8 hover:text-foreground",
+        isClose ? "hover:bg-destructive! hover:text-destructive-foreground" : "hover:bg-secondary! hover:text-foreground",
       )}
       style={{ background: "transparent" }}>
       {children}

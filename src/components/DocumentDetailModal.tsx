@@ -51,7 +51,7 @@ function InfoRow({ label, value, valueClass }: { label: string; value: string; v
   return (
     <div className="bg-secondary border border-border px-3 py-2 rounded-md">
       <p className="text-[11px] font-medium text-muted-foreground mb-1">{label}</p>
-      <p className={`text-xs truncate ${valueClass ?? "text-foreground"}`}>{value}</p>
+      <p className={`text-xs [overflow-wrap:anywhere] ${valueClass ?? "text-foreground"}`}>{value}</p>
     </div>
   );
 }
@@ -233,7 +233,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, s
                   🔒
                 </Badge>
               )}
-              <DialogTitle className="text-sm font-medium text-foreground truncate">
+              <DialogTitle className="min-w-0 text-left text-sm font-medium leading-snug text-foreground [overflow-wrap:anywhere]">
                 {doc.name}
               </DialogTitle>
             </div>
@@ -306,12 +306,12 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, s
                   <div className="bg-secondary border border-border px-3 py-2 rounded-md">
                     <p className="text-[11px] font-medium text-muted-foreground mb-1">Document Number</p>
                     <div className="flex items-center gap-2">
-                      <span className="flex-1 text-xs text-foreground font-mono tracking-wider truncate">{doc.docNumber}</span>
+                      <span className="flex-1 text-xs text-foreground font-mono tracking-wider [overflow-wrap:anywhere]">{doc.docNumber}</span>
                       <button
                         onClick={handleCopyDocNumber}
                         title="Copy to clipboard"
                         aria-label="Copy document number to clipboard"
-                        className="shrink-0 w-[26px] h-[26px] flex items-center justify-center rounded border border-border/60 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors bg-transparent cursor-pointer"
+                        className="relative tap shrink-0 w-[26px] h-[26px] flex items-center justify-center rounded border border-border/60 text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors bg-transparent cursor-pointer"
                       >
                         {copied ? <Check size={11} className="text-green-800 dark:text-green-400" /> : <Copy size={11} />}
                       </button>
@@ -360,7 +360,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, s
             )}
           </div>
 
-          <div className="shrink-0 border-t border-border px-4 py-3 flex gap-2">
+          <div className="shrink-0 border-t border-border px-4 py-3 flex max-sm:flex-wrap gap-2">
             {editing ? (
               <>
                 <Button variant="outline" size="sm" className="flex-1 text-xs border-border"
@@ -389,7 +389,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, s
                 </Button>
                 <Button
                   variant="outline" size="sm"
-                  className="text-xs border-border shrink-0"
+                  className="text-xs border-border shrink-0 touch:w-[44px]"
                   onClick={handleDownload}
                   disabled={downloading}
                   title="Download to device"
@@ -400,7 +400,7 @@ export default function DocumentDetailModal({ doc, folders, profileId, encKey, s
                     : <Download size={13} className={downloading ? "animate-pulse" : ""} />
                   }
                 </Button>
-                <Button size="sm" className="flex-1 text-xs" onClick={handleOpen} disabled={opening}>
+                <Button size="sm" className="flex-1 max-sm:order-first max-sm:basis-full max-sm:h-[48px] max-sm:text-[15px] text-xs" onClick={handleOpen} disabled={opening}>
                   {opening ? "Opening…" : "Open →"}
                 </Button>
               </>

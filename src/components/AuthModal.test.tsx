@@ -22,3 +22,18 @@ it("tells a new user to check their email after signing up", async () => {
   expect(await screen.findByText(/Check your email/)).toBeTruthy();
   expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
 });
+
+it("opens on sign-up when the website sends a new visitor", () => {
+  window.history.replaceState({}, "", "/app?signup");
+  render(<AuthModal onAuth={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Create your account" })).toBeTruthy();
+  window.history.replaceState({}, "", "/");
+});
+
+it("submits with Enter and is labelled for password managers", async () => {
+  const user = userEvent.setup();
+  render(<AuthModal onAuth={vi.fn()} />);
+  expect(screen.getByLabelText("Password").getAttribute("autocomplete")).toBe("current-password");
+  await user.type(screen.getByLabelText("Email"), "a@b.co{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Email and password are required/);
+});

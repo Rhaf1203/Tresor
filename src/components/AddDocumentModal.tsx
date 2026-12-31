@@ -345,7 +345,7 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                 onDrop={handleDrop}
                 onClick={folders.length > 0 ? handlePickFile : undefined}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 transition-colors cursor-pointer select-none",
+                  "touch:hidden flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 transition-colors cursor-pointer select-none",
                   dragging
                     ? "border-primary bg-primary/8 text-primary"
                     : folders.length === 0
@@ -374,13 +374,13 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                 </div>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="touch:hidden flex items-center gap-3">
                 <div className="flex-1 h-px bg-border/50" />
                 <span className="text-[11px] text-muted-foreground">or</span>
                 <div className="flex-1 h-px bg-border/50" />
               </div>
 
-              <Button onClick={handlePickFile} disabled={folders.length === 0} variant="outline" className="w-full border-border">
+              <Button onClick={handlePickFile} disabled={folders.length === 0} variant="outline" className="w-full border-border touch:h-[52px] touch:text-[16px]">
                 Browse files…
               </Button>
 
@@ -388,13 +388,13 @@ export default function AddDocumentModal({ folders, defaultFolderId, preloadedFi
                 <Button
                   onClick={() => { setError(""); cameraInputRef.current?.click(); }}
                   disabled={folders.length === 0}
-                  variant="outline"
-                  className="w-full border-border"
+                  className="w-full touch:order-first touch:h-[52px] touch:text-[16px]"
                 >
-                  <Camera size={14} aria-hidden="true" />
+                  <Camera size={18} aria-hidden="true" />
                   Scan with camera
                 </Button>
               )}
+              <p className="hidden touch:block text-center text-[13px] text-muted-foreground">PDF, photo, Word, Excel or text. You can choose several.</p>
 
               {errorNote}
 

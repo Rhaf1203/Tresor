@@ -98,7 +98,7 @@ function TitleBtn({ children, onClick, isClose, label }: {
       title={label}
       className={cn(
         "w-[28px] h-[28px] flex items-center justify-center border-none rounded-sm text-muted-foreground transition-colors cursor-pointer p-0",
-        isClose ? "hover:bg-red-900/60 hover:text-red-400" : "hover:bg-white/8 hover:text-foreground",
+        isClose ? "hover:bg-destructive! hover:text-destructive-foreground" : "hover:bg-secondary! hover:text-foreground",
       )}
       style={{ background: "transparent" }}
     >

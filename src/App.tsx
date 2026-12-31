@@ -20,9 +20,10 @@ import SyncStatusIndicator from "./components/SyncStatusIndicator";
 import { checkForUpdate } from "./lib/updater";
 import { notifyExpiringDocuments, sendAppNotification } from "./lib/expiry";
 import { formatMediumDate, isExpiringWithin } from "./lib/dates";
-import { Theme, THEMES, LIGHT_THEMES, DARK_THEMES } from "./lib/themes";
+import { Theme, LIGHT_THEMES, DARK_THEMES } from "./lib/themes";
 import { useDismiss } from "./lib/useDismiss";
 import { ThemeSwatch, ThemePicker } from "./components/ThemePicker";
+import PhoneTabBar from "./components/PhoneTabBar";
 import AuthModal from "./components/AuthModal";
 import AccountModal from "./components/AccountModal";
 import PrivacyModal from "./components/PrivacyModal";
@@ -39,6 +40,7 @@ import ContextMenu, { ContextMenuItem } from "./components/ContextMenu";
 import ConfirmModal from "./components/ConfirmModal";
 import { FileTypeIcon, fileLabel, truncateMiddle } from "./lib/fileDisplay";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -47,10 +49,10 @@ import {
 import { cn } from "@/lib/utils";
 import {
   Search, X, Minus, Plus, ChevronRight, ChevronDown as ChevronDownLucide, Check, LogOut, Maximize2, Minimize2,
-  FolderOpen, FolderPlus, Trash2, LayoutGrid, Menu, Layers, List, CheckCircle2,
+  FolderOpen, FolderPlus, Trash2, LayoutGrid, Layers, List, CheckCircle2,
   Archive, CheckSquare, Square, UploadCloud, Eye, Pencil, ExternalLink,
   Package, History, FileDown, AlertTriangle, Cloud, ArrowUpDown, ArrowUp, ArrowDown, WifiOff,
-  Table, CalendarClock, Settings,
+  Table, CalendarClock, Settings, ChevronLeft, MoreVertical,
 } from "lucide-react";
 import {
   Select, SelectContent, SelectItem, SelectTrigger,
@@ -70,10 +72,11 @@ import { VaultLayout, LAYOUTS, loadLayout, saveLayout } from "./lib/layout";
 import { loadZoom, saveZoom, nextZoom, zoomLabel, ZOOM_MIN, ZOOM_MAX } from "./lib/zoom";
 import { groupByExpiry, BUCKET_LABELS, ExpiryBucket } from "./lib/timeline";
 import { accentFromImage } from "./lib/avatarColor";
-import { PERSONAL_DOCS } from "./lib/categories";
+import { CUSTOM_CATEGORY_HUE, PERSONAL_DOCS, hueStyle } from "./lib/categories";
 import { resolveShortcut } from "./lib/shortcuts";
 import { useAutoLock } from "./lib/useAutoLock";
-import { useThemeEffect } from "./lib/useThemeEffect";
+import { fadeToTheme, loadTheme } from "./lib/theme";
+import { useIsPhone } from "./lib/useIsPhone";
 import { useRealtimeVault } from "./lib/useRealtimeVault";
 import { useActivityLogSync } from "./lib/useActivityLogSync";
 import { useWindowChrome } from "./lib/useWindowChrome";
@@ -85,6 +88,12 @@ import { docStatus, STATUS_BADGE, DocStatus } from "./lib/docStatus";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { LogicalSize } from "@tauri-apps/api/dpi";
+
+const CARD_WIDTH = 190, CARD_GAP = 8;
+const CARD_GRID = { gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CARD_WIDTH}px), 1fr))` };
+/** Just wide enough for its cards, so small categories sit side by side. */
+const cardSectionWidth = (cards: number) => ({ width: cards * CARD_WIDTH + (cards - 1) * CARD_GAP, maxWidth: "100%" });
+
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 
@@ -113,11 +122,7 @@ export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>(() => loadProfiles());
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [encKey, setEncKey] = useState<string | null>(null);
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem("fv_theme");
-    if (saved && saved in THEMES) return saved as Theme;
-    return "night"; // includes the legacy "dark" value
-  });
+  const [theme, setTheme] = useState<Theme>(loadTheme);
 
   // undefined = session check in progress, null = not logged in, User = logged in
   const [authUser, setAuthUser] = useState<User | null | undefined>(undefined);
@@ -128,8 +133,6 @@ export default function App() {
   const [syncProgress, setSyncProgress] = useState({ current: 0, total: 0 });
   // Why signing out needs the user's attention, if it does
   const [signOutPrompt, setSignOutPrompt] = useState<"unsynced" | "failed" | null>(null);
-
-  useThemeEffect(theme);
 
   // Hide to tray on window close. The first time, tell the user the app is
   // still running so closing the window doesn't look like a quit / lost session.
@@ -241,7 +244,7 @@ export default function App() {
     return () => { supabase.removeChannel(ch); };
   }, [authUser?.id]);
 
-  function handleThemeChange(t: Theme) { setTheme(t); }
+  function handleThemeChange(t: Theme) { fadeToTheme(t, () => setTheme(t)); }
 
   async function handleSelectProfile(id: string, password?: string) {
     setActiveProfileId(id);
@@ -924,17 +927,17 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
   // Category rows for sidebar + content — predefined first (canonical order), then custom
   const categories = useMemo(() => {
     const predefined = PERSONAL_DOCS
-      .map(({ name, Icon }) => {
+      .map(({ name, Icon, hue }) => {
         const folder = folders.find(f => f.name === name);
-        return folder ? { folder, Icon: Icon as React.ElementType } : null;
+        return folder ? { folder, hue, Icon: Icon as React.ElementType } : null;
       })
-      .filter((c): c is { folder: Folder; Icon: React.ElementType } => c !== null);
+      .filter((c): c is { folder: Folder; hue: number; Icon: React.ElementType } => c !== null);
     const predefinedNames = new Set<string>(PERSONAL_DOCS.map(d => d.name));
     const custom = folders
       .filter(f => !predefinedNames.has(f.name))
-      .map(folder => ({ folder, Icon: FolderOpen as React.ElementType }));
-    return [...predefined, ...custom].map(({ folder, Icon }) => ({
-      folder, Icon,
+      .map(folder => ({ folder, hue: CUSTOM_CATEGORY_HUE, Icon: FolderOpen as React.ElementType }));
+    return [...predefined, ...custom].map(({ folder, hue, Icon }) => ({
+      folder, hue, Icon,
       docs: documents.filter(d => d.folderId === folder.id).sort(compareDocs(docSort)),
     }));
   }, [folders, documents, docSort]);
@@ -946,6 +949,10 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
   // Falls back to "All Documents" automatically if the folder was deleted elsewhere
   const activeCategory = view === "all" ? null : categories.find(c => c.folder.id === view) ?? null;
+
+  const isPhone   = useIsPhone();
+  const phoneList = isPhone && layout === "cards";
+  const [showMore, setShowMore] = useState(false);
 
   /** Open the add-document modal, pre-targeting the category in view (if any). */
   function openAdd() {
@@ -980,18 +987,68 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     );
   }
 
+  /** What every clickable document shares, whichever way it is drawn. */
+  function docItemProps(doc: Document) {
+    return {
+      "data-doc-id": doc.id,
+      draggable: !batchMode,
+      onDragStart: (e: React.DragEvent) => startDocDrag(e, doc),
+      onDragEnd: endDocDrag,
+      onClick: (e: React.MouseEvent) => handleDocActivate(doc, e),
+      onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY, doc }); },
+      ...longPressFor(doc),
+      onKeyDown: (e: React.KeyboardEvent) => handleDocKeyDown(e, doc),
+      tabIndex: 0,
+      role: "button",
+      "aria-label": doc.name,
+    };
+  }
+
+  /** Phones: one full-width list. Cards leave half of every row empty there. */
+  function renderPhoneList(docs: Document[], withCategory: boolean) {
+    return (
+      <ul className="m-0 list-none p-0 rounded-[16px] border border-border/60 bg-card overflow-hidden divide-y divide-border/60">
+        {docs.map(doc => {
+          const category = categories.find(c => c.folder.id === doc.folderId);
+          const Icon   = category?.Icon ?? FolderOpen;
+          const status = docStatus(doc.expirationDate);
+          const needsAttention = status !== null && status !== "active";
+          const isSel  = batchMode && selected.has(doc.id);
+          const detail = doc.expirationDate ? expiryCaption(doc.expirationDate) : fileLabel(doc.fileType);
+          return (
+            <li key={doc.id} className={cn("flex items-center", isSel && "bg-primary/15")}>
+              <div {...docItemProps(doc)} aria-label={undefined /* read out the whole row, expiry included */} aria-pressed={batchMode ? isSel : undefined}
+                className="flex min-h-[68px] min-w-0 flex-1 items-center gap-[12px] py-[10px] pl-[14px] select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+                {batchMode
+                  ? <span className="flex w-[40px] justify-center"><SelectBox checked={isSel} /></span>
+                  : <span aria-hidden="true" style={hueStyle(category?.hue ?? CUSTOM_CATEGORY_HUE)} className="cat-ink cat-tint flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[12px]"><Icon size={19} /></span>}
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 [overflow-wrap:anywhere] text-[16px] font-medium leading-[1.3] text-foreground">{doc.name}</span>
+                  <span className="mt-[3px] flex items-center justify-between gap-[8px] text-[13px] leading-[1.35] text-muted-foreground">
+                    <span className="line-clamp-2">{withCategory && category && !needsAttention ? `${category.folder.name} · ${detail}` : detail}</span>
+                    {status && needsAttention && <span className="shrink-0"><StatusBadge status={status} /></span>}
+                  </span>
+                </span>
+              </div>
+              {batchMode ? <span className="w-[14px]" /> : (
+                <button aria-label={`Actions for ${doc.name}`}
+                  onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setCtxMenu({ x: r.right, y: r.bottom, doc }); }}
+                  className="flex h-[48px] w-[44px] shrink-0 items-center justify-center border-none bg-transparent p-0 text-muted-foreground cursor-pointer">
+                  <MoreVertical size={18} />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
   function renderDocCard(doc: Document, caption?: string) {
     const status = docStatus(doc.expirationDate);
     const isSel  = batchMode && selected.has(doc.id);
     return (
-      <div key={doc.id}
-        data-doc-id={doc.id}
-        draggable={!batchMode} onDragStart={e => startDocDrag(e, doc)} onDragEnd={endDocDrag}
-        onClick={e => handleDocActivate(doc, e)}
-        onContextMenu={e => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY, doc }); }}
-        {...longPressFor(doc)}
-        onKeyDown={e => handleDocKeyDown(e, doc)}
-        tabIndex={0} role="button" aria-label={doc.name}
+      <div key={doc.id} {...docItemProps(doc)}
         className={cn(
           "group flex flex-col gap-2 p-3 rounded-xl border cursor-default select-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-primary",
           isSel ? "bg-primary/15 border-primary/50"
@@ -1012,7 +1069,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
         </div>
         <Tooltip>
           <TooltipTrigger asChild>
-            <p className="text-xs font-medium text-foreground leading-snug line-clamp-2 break-all min-h-[2.1em]">{doc.name}</p>
+            <p className="text-xs font-medium text-foreground leading-snug line-clamp-2 [overflow-wrap:anywhere] min-h-[2.75em]">{doc.name}</p>
           </TooltipTrigger>
           <TooltipContent side="top" className="text-xs">{doc.name}</TooltipContent>
         </Tooltip>
@@ -1028,14 +1085,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     const status = docStatus(doc.expirationDate);
     const isSel  = batchMode && selected.has(doc.id);
     return (
-      <div key={doc.id}
-        data-doc-id={doc.id}
-        draggable={!batchMode} onDragStart={e => startDocDrag(e, doc)} onDragEnd={endDocDrag}
-        onClick={e => handleDocActivate(doc, e)}
-        onContextMenu={e => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY, doc }); }}
-        {...longPressFor(doc)}
-        onKeyDown={e => handleDocKeyDown(e, doc)}
-        tabIndex={0} role="button" aria-label={doc.name}
+      <div key={doc.id} {...docItemProps(doc)}
         className={cn(
           "group flex items-center gap-2.5 px-3 py-2 touch:py-3 rounded-lg cursor-default select-none transition-colors border outline-none focus-visible:ring-1 focus-visible:ring-primary",
           isSel ? "bg-primary/15 border-primary/40"
@@ -1054,7 +1104,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
         <span className={cn("flex items-center gap-2 shrink-0", !batchMode && "group-hover:hidden group-focus-within:hidden")}>
           {status && <StatusBadge status={status} />}
           {caption
-            ? <span className="text-[10px] text-muted-foreground">{caption}</span>
+            ? <span title={caption} className="max-w-[220px] truncate text-[10px] text-muted-foreground">{caption}</span>
             : <Badge variant="outline" className="text-[9px] text-muted-foreground border-border/50 shrink-0 rounded-md">{fileLabel(doc.fileType)}</Badge>}
         </span>
         {docQuickActions(doc)}
@@ -1064,11 +1114,12 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
   /** Cards layout → responsive grid of cards; list layout → compact rows. */
   function renderDocs(docs: Document[], withCaption = false) {
+    if (phoneList) return renderPhoneList(docs, withCaption);
     const caption = (d: Document) => withCaption ? folders.find(f => f.id === d.folderId)?.name : undefined;
     return layout === "list" ? (
       <div className="flex flex-col gap-1">{docs.map(d => renderDocRow(d, caption(d)))}</div>
     ) : (
-      <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(170px,1fr))]">{docs.map(d => renderDocCard(d, caption(d)))}</div>
+      <div className="grid gap-2" style={CARD_GRID}>{docs.map(d => renderDocCard(d, caption(d)))}</div>
     );
   }
 
@@ -1078,7 +1129,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     );
     return (
       <div className="rounded-xl border border-border/60 bg-card overflow-x-auto">
-        <table className="w-full text-xs border-collapse min-w-[560px]">
+        <table className="w-full text-xs border-collapse min-w-[680px]">
           <thead>
             <tr className="border-b border-border/60">
               {batchMode && <th className="w-9 px-3 py-2" aria-label="Selection" />}
@@ -1116,8 +1167,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     </span>
                   </td>
                   {withCategory && (
-                    <td className="px-3 py-2 text-muted-foreground">
-                      <span className="block truncate">{folders.find(f => f.id === doc.folderId)?.name}</span>
+                    <td className="max-w-[190px] px-3 py-2 text-muted-foreground">
+                      <span title={folders.find(f => f.id === doc.folderId)?.name} className="block truncate">{folders.find(f => f.id === doc.folderId)?.name}</span>
                     </td>
                   )}
                   <td className="px-3 py-2 text-muted-foreground">{fileLabel(doc.fileType)}</td>
@@ -1154,6 +1205,16 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
     );
   }
 
+  const toolsProps: ToolsProps = {
+    layout, onLayoutChange: setLayout,
+    zoom, onZoom: dir => setZoom(z => nextZoom(z, dir)), onZoomReset: () => setZoom(1),
+    theme, onThemeChange,
+    onKits:    () => setShowKits(true),
+    onBackup:  () => setShowBackup(true),
+    onLog:     () => setShowLog(true),
+    onAccount: () => setShowAccount(true),
+  };
+
   // ── Render ────────────────────────────────────────────────
   return (
     <div
@@ -1163,7 +1224,10 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       // the window and the Tools & Settings row stays on screen at every scale.
       style={isTauri
         ? { height: "100dvh" }
-        : { zoom, width: `calc(100vw / ${zoom})`, height: `calc(100dvh / ${zoom})` }}
+        : {
+            zoom, width: `calc(100vw / ${zoom})`, height: `calc(100dvh / ${zoom})`,
+            paddingLeft: "env(safe-area-inset-left)", paddingRight: "env(safe-area-inset-right)",
+          }}
     >
 
       {/* Global drag-to-vault overlay */}
@@ -1248,7 +1312,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     onChange={e => setNameInput(e.target.value)}
                     onKeyDown={e => { if (e.key === "Enter") handleNameSave(); if (e.key === "Escape") setEditingName(false); }}
                     onBlur={handleNameSave}
-                    className="h-8 text-sm bg-white/10 border-border"
+                    className="h-8 text-sm bg-background border-border"
                   />
                 ) : (
                   <button onClick={() => { setNameInput(profile.name); setEditingName(true); }}
@@ -1363,7 +1427,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                           aria-label={`Filter: ${label}`}
                           aria-pressed={isOn}
                           className={cn(
-                            "flex items-center justify-center gap-1.5 rounded-full border-0 bg-transparent transition-all cursor-pointer p-0",
+                            "flex items-center justify-center gap-1.5 rounded-full border-0 bg-transparent transition cursor-pointer p-0",
                             "touch:h-[44px] touch:px-2.5 touch:rounded-md touch:border",
                             isOn
                               ? "touch:border-primary/50 touch:bg-primary/10"
@@ -1374,7 +1438,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                           <span
                             aria-hidden="true"
                             className={cn(
-                              "w-3 h-3 rounded-full transition-all",
+                              "w-3 h-3 rounded-full transition",
                               s === "active"  ? "bg-green-500" :
                               s === "warning" ? "bg-yellow-500" : "bg-muted-foreground/50",
                               isOn
@@ -1468,11 +1532,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                     return (
                       <div key={folder.id}
                         className={cn(
-                          "rounded-xl border overflow-hidden transition-all",
+                          "rounded-xl border overflow-hidden transition",
                           isDragOver ? "border-primary/60 shadow-[0_0_0_2px] shadow-primary/20" : "border-border/40",
-                          !isDragOver && hasExpired  && "border-l-[3px] border-l-red-500",
-                          !isDragOver && !hasExpired && hasWarning  && "border-l-[3px] border-l-yellow-500",
-                          !isDragOver && !hasExpired && !hasWarning && isFilled && "border-l-[3px] border-l-primary",
                         )}
                         onDragOver={e => { if (e.dataTransfer.types.includes("Files") || isDocDrag(e)) { e.preventDefault(); setDragOverFolderId(folder.id); dragOverFolderIdRef.current = folder.id; } }}
                         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setDragOverFolderId(null); dragOverFolderIdRef.current = null; } }}
@@ -1532,7 +1593,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                         {/* Empty state drop zone */}
                         {!isFilled && (
                           <div className={cn(
-                            "border-t border-dashed transition-all overflow-hidden",
+                            "border-t border-dashed transition overflow-hidden",
                             isDragOver ? "border-primary/50 max-h-20" : "border-border/30 max-h-0",
                           )}>
                             <div className="flex items-center justify-center gap-2 py-3 text-primary">
@@ -1622,10 +1683,10 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
         )}
 
         {/* ── Sidebar ─────────────────────────────── */}
-        <aside className={cn(
-          "w-[238px] shrink-0 flex flex-col border-r border-border bg-card",
-          "max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-50 max-sm:shadow-2xl max-sm:transition-transform",
-          !sidebarOpen && "max-sm:-translate-x-full",
+        <aside inert={isPhone && !sidebarOpen} className={cn(
+          "w-[238px] max-sm:w-[min(86vw,330px)] shrink-0 flex flex-col border-r border-border bg-card",
+          "max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-50 max-sm:transition-transform",
+          sidebarOpen ? "max-sm:shadow-2xl" : "max-sm:-translate-x-full",
         )}>
           {/* Profile card */}
           <div data-tour="tour-profile" className="relative px-3 py-3 border-b border-border overflow-hidden shrink-0">
@@ -1673,8 +1734,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   />
                 ) : (
                   <button onClick={() => { setNameInput(profile.name); setEditingName(true); }}
-                    aria-label="Edit profile name" title="Rename profile"
-                    className="bg-transparent border-none text-sm font-semibold text-foreground cursor-pointer p-0 touch:min-h-[44px] text-left truncate hover:text-primary transition-colors leading-tight block max-w-full"
+                    aria-label="Edit profile name" title={`${profile.name} (click to rename)`}
+                    className="bg-transparent border-none text-sm font-semibold text-foreground cursor-pointer p-0 touch:min-h-[44px] text-left truncate hover:text-primary transition-colors leading-tight block max-w-[calc(100%-28px)]"
                   >
                     {profile.name}
                   </button>
@@ -1729,7 +1790,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
               </div>
             )}
 
-            {categories.map(({ folder, docs, Icon }) => {
+            {categories.map(({ folder, docs, hue, Icon }) => {
               const isActive   = view === folder.id;
               const hasExpired = docs.some(d => docStatus(d.expirationDate) === "archive");
               const hasWarning = docs.some(d => docStatus(d.expirationDate) === "warning");
@@ -1749,8 +1810,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                         : cn("border-transparent bg-transparent hover:bg-secondary", docs.length === 0 ? "text-muted-foreground" : "text-foreground"),
                     )}
                   >
-                    <Icon size={15} className="shrink-0" />
-                    <span className="flex-1 truncate">{folder.name}</span>
+                    <span style={hueStyle(hue)} className={cn("shrink-0", !isActive && !isDragOver && "cat-ink")}><Icon size={15} /></span>
+                    <span title={folder.name} className="flex-1 truncate">{folder.name}</span>
                     {(hasExpired || hasWarning) && (
                       <span aria-hidden="true" className={cn("w-1.5 h-1.5 rounded-full shrink-0", hasExpired ? "bg-red-500" : "bg-yellow-500")} />
                     )}
@@ -1764,7 +1825,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   <button
                     onClick={() => handleDeleteFolder(folder.id, folder.name, docs.length)}
                     aria-label={`Delete ${folder.name}`} title={`Delete ${folder.name}`}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                    className="touch:hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-[26px] h-[26px] rounded flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 bg-transparent border-none cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -1774,17 +1835,9 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           </nav>
 
           {/* Tools & settings — one group so the sidebar stays focused on navigation */}
-          <div data-tour="tour-tools" className="shrink-0 border-t border-border px-2 py-2 flex items-center gap-1">
+          <div data-tour="tour-tools" className="max-sm:hidden shrink-0 border-t border-border px-2 py-2 flex items-center gap-1">
             <div className="flex-1 min-w-0">
-              <ToolsMenu
-                layout={layout} onLayoutChange={setLayout}
-                zoom={zoom} onZoom={dir => setZoom(z => nextZoom(z, dir))} onZoomReset={() => setZoom(1)}
-                theme={theme} onThemeChange={onThemeChange}
-                onKits={() => setShowKits(true)}
-                onBackup={() => setShowBackup(true)}
-                onLog={() => setShowLog(true)}
-                onAccount={() => setShowAccount(true)}
-              />
+              <ToolsMenu {...toolsProps} />
             </div>
             <SyncStatusIndicator />
           </div>
@@ -1800,26 +1853,36 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           {/* Header */}
           <header className="shrink-0 border-b border-border bg-background px-4 pt-3 pb-2.5 flex flex-col gap-2.5">
             <div className="flex items-center gap-2.5">
-              <button onClick={() => setSidebarOpen(true)} aria-label="Open navigation"
-                className="sm:hidden w-9 h-9 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary bg-transparent border-none cursor-pointer shrink-0">
-                <Menu size={16} />
-              </button>
+              {activeCategory && (
+                <button onClick={() => setView("all")} aria-label="Back to all documents"
+                  className="sm:hidden -ml-[12px] -mr-[8px] w-[44px] h-[44px] flex items-center justify-center text-foreground bg-transparent border-none cursor-pointer shrink-0">
+                  <ChevronLeft size={24} />
+                </button>
+              )}
               <div className="flex-1 min-w-0">
-                <h1 className="text-base font-bold text-foreground leading-tight truncate">
+                <h1 className="font-display text-[18px] max-sm:text-[27px] max-sm:tracking-[-0.02em] font-bold text-foreground leading-tight truncate">
                   {activeCategory ? activeCategory.folder.name : "All Documents"}
                 </h1>
-                <p className="text-[11px] text-muted-foreground truncate">
+                <p className="text-[11px] max-sm:text-[13px] text-muted-foreground truncate">
                   {activeCategory
                     ? `${activeCategory.docs.length} file${activeCategory.docs.length !== 1 ? "s" : ""} in this category`
-                    : `${documents.length} file${documents.length !== 1 ? "s" : ""} · ${attached}/${folders.length} categories filled${missingCount > 0 ? ` · ${missingCount} not started` : ""}`}
+                    : `${documents.length} file${documents.length !== 1 ? "s" : ""} · ${attached}/${folders.length} categories filled${missingCount > 0 && !isPhone ? ` · ${missingCount} not started` : ""}`}
                 </p>
               </div>
+              <span className="sm:hidden"><SyncStatusIndicator /></span>
+              {activeCategory && (
+                <button onClick={() => handleDeleteFolder(activeCategory.folder.id, activeCategory.folder.name, activeCategory.docs.length)}
+                  aria-label={`Delete the ${activeCategory.folder.name} category`}
+                  className="hidden touch:flex w-[44px] h-[44px] items-center justify-center text-muted-foreground bg-transparent border-none cursor-pointer shrink-0">
+                  <Trash2 size={18} />
+                </button>
+              )}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button size="sm" variant={batchMode ? "default" : "outline"}
-                    className="h-8 touch:h-[44px] text-xs gap-1.5 px-2.5 border-border shrink-0"
+                    className="h-8 touch:h-[44px] text-xs max-sm:text-[14px] max-sm:rounded-full max-sm:px-[16px] gap-1.5 px-2.5 border-border shrink-0"
                     onClick={() => { setBatchMode(b => !b); setSelected(new Set()); }} aria-pressed={batchMode}>
-                    {batchMode ? <CheckSquare size={13} /> : <Square size={13} />} Select
+                    {isPhone ? null : batchMode ? <CheckSquare size={13} /> : <Square size={13} />} {isPhone && batchMode ? "Done" : "Select"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">{batchMode ? "Exit select mode (Esc)" : "Select multiple (Ctrl+B)"}</TooltipContent>
@@ -1836,10 +1899,10 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
             </div>
 
             <div data-tour="tour-search" className="flex items-center gap-2 flex-wrap">
-              <div className="relative flex-1 min-w-[180px]">
+              <div className="relative flex-1 min-w-[180px] max-sm:basis-full">
                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                 <Input ref={searchRef} type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                  placeholder={isTauri ? "Search name, tag, or document number… (Ctrl+F)" : "Search name, tag, or document number… ( / )"}
+                  placeholder={isPhone ? "Search name, tag or number" : isTauri ? "Search name, tag, or document number… (Ctrl+F)" : "Search name, tag, or document number… ( / )"}
                   className="h-8 touch:h-[44px] pl-8 pr-7 text-xs bg-secondary border-border rounded-lg"
                 />
                 {searchQuery && (
@@ -1850,7 +1913,8 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 )}
               </div>
 
-              {/* Status filters double as live counts */}
+              {/* Status filters double as live counts. On phones they share one swipeable row. */}
+              <div className="contents max-sm:flex max-sm:items-center max-sm:gap-2 max-sm:overflow-x-auto max-sm:no-scrollbar max-sm:-mx-4 max-sm:px-4 max-sm:w-[calc(100%+2rem)]">
               {([
                 { id: "active"  as DocStatus, label: "Active",   count: activeCount,   dot: "bg-green-500",  on: "bg-green-500/15 border-green-500/40 text-green-800 dark:text-green-400" },
                 { id: "warning" as DocStatus, label: "Expiring", count: expiringCount, dot: "bg-yellow-500", on: "bg-yellow-500/15 border-yellow-500/40 text-yellow-800 dark:text-yellow-400" },
@@ -1861,15 +1925,15 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   <Tooltip key={id}>
                     <TooltipTrigger asChild>
                       <button onClick={() => setStatusFilter(f => f === id ? null : id)}
-                        aria-pressed={isOn} aria-label={`Filter: ${label}`}
+                        aria-pressed={isOn} aria-label={`Filter: ${label} ${count}`}
                         className={cn(
-                          "flex items-center gap-1.5 h-8 touch:h-[44px] px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer",
+                          "flex items-center gap-1.5 h-8 touch:h-[44px] px-2.5 max-sm:px-[14px] rounded-full border text-[11px] max-sm:text-[13px] font-medium transition-colors cursor-pointer shrink-0",
                           isOn ? on : "border-border/70 bg-transparent text-muted-foreground hover:bg-secondary",
                         )}
                       >
-                        <span aria-hidden="true" className={cn("w-2 h-2 rounded-full", dot, !isOn && "opacity-60")} />
+                        <span aria-hidden="true" className={cn("w-2 h-2 rounded-full", dot)} />
                         {label}
-                        <span className="tabular-nums">{count}</span>
+                        {" "}<span className="tabular-nums">{count}</span>
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="bottom" className="text-[10px]">
@@ -1882,7 +1946,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
               <Select value={serializeSort(docSort)} onValueChange={v => setDocSort(parseSort(v))}>
                 <SelectTrigger size="sm" aria-label={`Sort: ${docSortLabel(docSort)}`}
-                  className="h-8 touch:h-[44px] w-[148px] text-xs rounded-lg border-border bg-transparent shadow-none gap-1.5">
+                  className="h-8 touch:h-[44px] w-[148px] max-sm:w-auto max-sm:text-[13px] max-sm:rounded-full max-sm:px-[14px] shrink-0 text-xs rounded-lg border-border bg-transparent shadow-none gap-1.5">
                   <ArrowUpDown size={12} className="text-muted-foreground shrink-0" />
                   <span className="truncate">{docSortLabel(docSort)}</span>
                 </SelectTrigger>
@@ -1892,6 +1956,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   ))}
                 </SelectContent>
               </Select>
+              </div>
             </div>
           </header>
 
@@ -1917,7 +1982,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                   )}
                   <Button size="sm" variant="ghost" className="h-6 text-[10px] px-2 text-muted-foreground ml-auto"
                     onClick={() => { setSearchQuery(""); setStatusFilter(null); }}>
-                    Clear (Esc)
+                    {isPhone ? "Clear" : "Clear (Esc)"}
                   </Button>
                 </div>
                 {searchResults.length === 0 ? (
@@ -1947,7 +2012,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                 >
                   <UploadCloud size={28} />
                   <span className="text-sm font-medium">No files in {activeCategory.folder.name} yet</span>
-                  <span className="text-xs">Drag a file here from File Explorer, or click to add one</span>
+                  <span className="text-xs max-sm:text-[14px]">{isPhone ? "Tap to scan or choose a file" : "Drag a file here from File Explorer, or click to add one"}</span>
                 </button>
               ) : layout === "table" ? renderDocTable(activeCategory.docs, false)
                 : layout === "timeline" ? renderTimeline(activeCategory.docs)
@@ -1956,26 +2021,31 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
               <div className="flex flex-col gap-4">
                 {layout === "table" ? (documents.length > 0 && renderDocTable(allDocs, true))
                 : layout === "timeline" ? renderTimeline(allDocs, true)
-                : categories.filter(c => c.docs.length > 0).map(({ folder, docs, Icon }) => (
-                  <section key={folder.id}>
+                : phoneList ? (documents.length > 0 && renderPhoneList(allDocs, true))
+                : <div className={layout === "cards" ? "flex flex-wrap gap-x-[20px] gap-y-4" : "flex flex-col gap-4"}>
+                {categories.filter(c => c.docs.length > 0).map(({ folder, docs, hue, Icon }) => (
+                  <section key={folder.id} style={layout === "cards" ? cardSectionWidth(docs.length) : undefined}>
                     <button onClick={() => setView(folder.id)} aria-label={`Open ${folder.name}`}
                       className="group flex items-center gap-2 pb-1.5 touch:min-h-[44px] bg-transparent border-none cursor-pointer text-left w-full">
-                      <Icon size={14} className="text-primary shrink-0" />
-                      <span className="text-xs font-semibold text-foreground">{folder.name}</span>
+                      <span style={hueStyle(hue)} className="cat-ink cat-tint flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px]"><Icon size={13} /></span>
+                      <span title={folder.name} className="min-w-0 truncate text-xs font-semibold text-foreground">{folder.name}</span>
                       <span className="text-[10px] text-muted-foreground tabular-nums">{docs.length}</span>
                       <ChevronRight size={12} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
                     </button>
                     {renderDocs(docs)}
                   </section>
                 ))}
+                </div>}
 
                 {categories.some(c => c.docs.length === 0) && (
                   <section>
-                    <p className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase pb-1.5 select-none">Not started</p>
-                    <div className={layout === "cards"
+                    {phoneList
+                      ? <h2 className="pt-[8px] pb-[12px] text-[16px] font-semibold text-foreground">Still to add</h2>
+                      : <p className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase pb-1.5 select-none">Not started</p>}
+                    <div className={phoneList ? "flex flex-wrap gap-[8px]" : layout === "cards"
                       ? "grid gap-2 grid-cols-[repeat(auto-fill,minmax(170px,1fr))]"
                       : "flex flex-col gap-1"}>
-                      {categories.filter(c => c.docs.length === 0).map(({ folder, Icon }) => {
+                      {categories.filter(c => c.docs.length === 0).map(({ folder, hue, Icon }) => {
                         const isDragOver = dragOverFolderId === folder.id;
                         return (
                           <button key={folder.id}
@@ -1985,8 +2055,9 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                             onDrop={e => handleFolderDrop(e, folder.id)}
                             aria-label={`Add file to ${folder.name}`}
                             className={cn(
-                              "border border-dashed transition-colors cursor-pointer bg-transparent",
-                              layout === "cards"
+                              "border border-dashed transition-colors cursor-pointer bg-transparent touch:min-h-[44px]",
+                              phoneList ? "flex min-h-[44px] items-center gap-[8px] rounded-full px-[14px]"
+                                : layout === "cards"
                                 ? "flex flex-col items-center justify-center gap-1.5 px-3 py-4 rounded-xl text-center"
                                 : "flex items-center gap-2.5 px-3 py-2 rounded-lg text-left",
                               isDragOver
@@ -1994,9 +2065,9 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
                                 : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground hover:bg-secondary/40",
                             )}
                           >
-                            <Icon size={layout === "cards" ? 18 : 14} className="shrink-0" />
-                            <span className={cn("text-[11px] font-medium leading-tight", layout !== "cards" && "flex-1 truncate")}>{folder.name}</span>
-                            <span className="text-[9px] flex items-center gap-1 shrink-0"><Plus size={9} /> Add or drop a file</span>
+                            <span style={hueStyle(hue)} className="cat-ink shrink-0"><Icon size={phoneList ? 16 : layout === "cards" ? 18 : 14} /></span>
+                            <span className={cn("text-[11px] max-sm:text-[14px] font-medium leading-tight", layout !== "cards" && "flex-1 truncate")}>{folder.name}</span>
+                            {!phoneList && <span className="text-[9px] flex items-center gap-1 shrink-0"><Plus size={9} /> {isPhone ? "Add" : "Add or drop a file"}</span>}
                           </button>
                         );
                       })}
@@ -2011,34 +2082,29 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
             <ExportErrorBanner message={exportError} onDismiss={() => setExportError(null)} className="mx-4 mb-2" />
           )}
 
-          {/* ── Mobile add button — thumb-reachable on small screens ── */}
-          {!batchMode && (
-            <button
-              onClick={openAdd} aria-label="Add a document" data-tour="tour-add"
-              className="sm:hidden absolute bottom-4 right-4 z-30 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-xl shadow-black/25 flex items-center justify-center cursor-pointer border-none active:scale-95 transition-transform"
-            >
-              <Plus size={24} />
-            </button>
-          )}
-
           {/* ── Floating batch action bar ──────────── */}
           {batchMode && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 pl-4 pr-2 py-2 rounded-2xl bg-card border border-border shadow-xl shadow-black/20">
-              <span className="text-xs font-medium text-foreground whitespace-nowrap">
-                {selected.size > 0 ? `${selected.size} selected` : "Click documents to select"}
+            <div className={cn(
+              "z-30 flex items-center gap-2.5 bg-card border-border",
+              isPhone
+                ? "shrink-0 flex-wrap border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+                : "absolute bottom-4 left-1/2 -translate-x-1/2 pl-4 pr-2 py-2 rounded-2xl border shadow-xl shadow-black/20",
+            )}>
+              <span className="text-xs font-medium text-foreground whitespace-nowrap max-sm:w-full max-sm:text-[15px]">
+                {selected.size > 0 ? `${selected.size} selected` : isPhone ? "Tap the documents you want" : "Click documents to select"}
               </span>
-              <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5 border-border"
+              <Button size="sm" variant="outline" className="h-7 text-[11px] px-2.5 border-border max-sm:h-[48px] max-sm:flex-1 max-sm:text-[15px]"
                 onClick={handleBatchExport}
                 title={mergeableCount === 0 ? "Select PDF or image files to merge" : "Merge selected files into one PDF"}
                 disabled={mergeableCount === 0 || isExporting} aria-label="Merge selected files to PDF">
                 <FileDown size={12} className="mr-1" /> {isExporting ? "Exporting…" : "Merge to PDF"}
               </Button>
-              <Button size="sm" className="h-7 text-[11px] px-2.5 bg-destructive hover:bg-destructive/90 text-destructive-foreground border-none"
+              <Button size="sm" className="h-7 text-[11px] px-2.5 max-sm:h-[48px] max-sm:flex-1 max-sm:text-[15px] bg-destructive hover:bg-destructive/90 text-destructive-foreground border-none"
                 onClick={handleBatchDelete} disabled={selected.size === 0 || isDeleting}
                 title={selected.size === 0 ? "Select at least one document first" : undefined}>
                 {isDeleting ? "Deleting…" : selected.size > 0 ? `Delete ${selected.size}` : "Delete"}
               </Button>
-              <Button size="sm" variant="ghost" className="h-7 text-[11px] px-2 text-muted-foreground"
+              <Button size="sm" variant="ghost" className="h-7 text-[11px] px-2 text-muted-foreground max-sm:hidden"
                 onClick={() => { setBatchMode(false); setSelected(new Set()); }}>
                 Cancel
               </Button>
@@ -2046,6 +2112,32 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
           )}
         </main>
       </div>
+      )}
+
+      {layout !== "classic" && !batchMode && (
+        <PhoneTabBar
+          current={activeCategory || sidebarOpen ? "categories" : "documents"}
+          onDocuments={() => { setView("all"); setSidebarOpen(false); }}
+          onCategories={() => setSidebarOpen(o => !o)}
+          onAdd={openAdd}
+          onKits={() => setShowKits(true)}
+          onMore={() => setShowMore(true)}
+        />
+      )}
+
+      {showMore && (
+        <Dialog open onOpenChange={() => setShowMore(false)}>
+          <DialogContent aria-describedby={undefined} className="bg-card p-0 gap-0 max-h-[88dvh] overflow-y-auto">
+            <DialogTitle className="px-[18px] pt-[18px] pb-[6px] text-[18px] font-semibold">More</DialogTitle>
+            <div className="px-[8px] pb-[12px]">
+              <ToolRow icon={<LogOut size={14} />} label="Lock or switch profile" onClick={onSwitchProfile} />
+              <ToolsPanel
+                {...toolsProps}
+                onAction={() => setShowMore(false)}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {showAddModal && (
@@ -2093,7 +2185,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
 
       {showTour && (
         <WalkthroughOverlay
-          layout={layout === "classic" ? "classic" : "panel"}
+          layout={layout === "classic" ? "classic" : isPhone ? "phone" : "panel"}
           onDone={() => { setShowTour(false); onTourComplete(); }}
         />
       )}
@@ -2127,7 +2219,7 @@ function MainApp({ profile, encKey, userId, userEmail, tourSeen, onTourComplete,
       {pendingDelete && (
         <div
           role="status" aria-live="polite"
-          className="absolute bottom-4 right-4 z-[9996] flex items-center gap-3 px-3.5 py-2 rounded-lg bg-card border border-border shadow-xl shadow-black/25"
+          className="absolute bottom-4 right-4 max-sm:left-4 max-sm:justify-between max-sm:bottom-[calc(74px+env(safe-area-inset-bottom))] z-[9996] flex items-center gap-3 px-3.5 py-2 rounded-lg bg-card border border-border shadow-xl shadow-black/25"
         >
           <span className="text-xs text-foreground">
             {pendingDelete.folder
@@ -2178,10 +2270,10 @@ function OfflineBanner() {
 
 function SelectBox({ checked }: { checked: boolean }) {
   return (
-    <div className={cn("w-3.5 h-3.5 rounded border-2 shrink-0 flex items-center justify-center transition-colors",
+    <div className={cn("w-3.5 h-3.5 max-sm:w-[22px] max-sm:h-[22px] max-sm:rounded-full rounded border-2 shrink-0 flex items-center justify-center transition-colors",
       checked ? "bg-primary border-primary" : "border-border"
     )}>
-      {checked && <Check size={9} className="text-primary-foreground" />}
+      {checked && <Check className="size-[9px] max-sm:size-[14px] text-primary-foreground" strokeWidth={3} />}
     </div>
   );
 }
@@ -2217,10 +2309,15 @@ function SortableTh({ field, label, className, sort, onSort }: {
   );
 }
 
+/** "Expires Jan 17, 2027" or "Expired Dec 18, 2026". */
+function expiryCaption(date: string): string {
+  return `${docStatus(date) === "archive" ? "Expired" : "Expires"} ${formatMediumDate(date)}`;
+}
+
 function StatusBadge({ status }: { status: DocStatus }) {
   const { label, cls } = STATUS_BADGE[status];
   return (
-    <span className={cn("text-[9px] font-semibold px-1.5 py-0.5 rounded border shrink-0", cls)}>
+    <span className={cn("text-[9px] max-sm:text-[12px] font-semibold px-1.5 py-0.5 rounded border shrink-0", cls)}>
       {label}
     </span>
   );
@@ -2231,7 +2328,7 @@ function WinBtn({ children, onClick, isClose, label }: { children: React.ReactNo
     <button onClick={onClick} aria-label={label} title={label}
       className={cn(
         "w-[28px] h-[28px] flex items-center justify-center border-none rounded-sm text-muted-foreground cursor-pointer p-0 transition-colors",
-        isClose ? "hover:bg-red-900/60 hover:text-red-400" : "hover:bg-white/8 hover:text-foreground",
+        isClose ? "hover:bg-destructive! hover:text-destructive-foreground" : "hover:bg-secondary! hover:text-foreground",
       )}
       style={{ background: "transparent" }}
     >
@@ -2244,7 +2341,7 @@ function WinBtn({ children, onClick, isClose, label }: { children: React.ReactNo
 function ToolRow({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
     <button onClick={onClick}
-      className="flex items-center gap-2.5 w-full h-8 touch:h-[44px] px-2.5 rounded-lg text-xs text-foreground/80 hover:bg-secondary hover:text-foreground bg-transparent border-none cursor-pointer transition-colors"
+      className="flex items-center gap-2.5 w-full h-8 touch:h-[44px] px-2.5 rounded-lg text-xs max-sm:text-[16px] text-foreground/80 hover:bg-secondary hover:text-foreground bg-transparent border-none cursor-pointer transition-colors"
     >
       <span className="shrink-0 text-muted-foreground flex items-center">{icon}</span>
       <span className="flex-1 text-left truncate">{label}</span>
@@ -2264,7 +2361,7 @@ function UrgentBanner({ docs, onDismiss, className }: { docs: Document[]; onDism
       <button
         onClick={onDismiss}
         aria-label="Dismiss expiration warning"
-        className="relative tap text-red-800 dark:text-red-400 hover:text-red-400 bg-transparent border-none p-0 cursor-pointer flex items-center shrink-0"
+        className="relative tap text-red-800 dark:text-red-400 hover:opacity-70 bg-transparent border-none p-0 cursor-pointer flex items-center shrink-0"
       >
         <X size={11} />
       </button>
@@ -2292,7 +2389,7 @@ function ZoomControl({ zoom, onZoom, onReset }: { zoom: number; onZoom: (dir: 1 
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => onZoom(-1)} disabled={zoom <= ZOOM_MIN}
-            aria-label="Zoom out (Ctrl -)" className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5 disabled:opacity-30">
+            aria-label="Zoom out (Ctrl -)" className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-secondary disabled:opacity-30">
             <Minus size={13} />
           </Button>
         </TooltipTrigger>
@@ -2310,7 +2407,7 @@ function ZoomControl({ zoom, onZoom, onReset }: { zoom: number; onZoom: (dir: 1 
       <Tooltip>
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => onZoom(1)} disabled={zoom >= ZOOM_MAX}
-            aria-label="Zoom in (Ctrl +)" className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5 disabled:opacity-30">
+            aria-label="Zoom in (Ctrl +)" className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-secondary disabled:opacity-30">
             <Plus size={13} />
           </Button>
         </TooltipTrigger>
@@ -2324,7 +2421,7 @@ function IconBtn({ children, onClick, tooltip }: { children: React.ReactNode; on
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" onClick={onClick} aria-label={tooltip} className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5">
+        <Button variant="ghost" size="icon" onClick={onClick} aria-label={tooltip} className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-secondary">
           {children}
         </Button>
       </TooltipTrigger>
@@ -2334,23 +2431,84 @@ function IconBtn({ children, onClick, tooltip }: { children: React.ReactNode; on
 }
 
 /** All tools and appearance settings in one flyout, so the sidebar stays navigation-only. */
-function ToolsMenu({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, onThemeChange, onKits, onBackup, onLog, onAccount }: {
+interface ToolsProps {
   layout: VaultLayout; onLayoutChange: (l: VaultLayout) => void;
   zoom: number; onZoom: (dir: 1 | -1) => void; onZoomReset: () => void;
   theme: Theme; onThemeChange: (t: Theme) => void;
   onKits: () => void; onBackup: () => void; onLog: () => void; onAccount: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(ref, open, close);
+}
 
+const TOOLS_HEADING = "text-[9px] max-sm:text-[13px] font-semibold text-muted-foreground uppercase max-sm:normal-case tracking-widest max-sm:tracking-normal px-2.5 pb-1 select-none";
+
+/** Tools, layout, scale and theme. Shown in the sidebar flyout, and in the phone's More sheet. */
+function ToolsPanel({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, onThemeChange, onKits, onBackup, onLog, onAccount, onAction }: ToolsProps & { onAction: () => void }) {
   const tools = [
     { icon: <Package size={14} />, label: "Document Kits",    action: onKits },
     { icon: <Archive size={14} />, label: "Backup & Restore", action: onBackup },
     { icon: <History size={14} />, label: "Activity Log",     action: onLog },
     { icon: <Cloud size={14} />,   label: "Account & Sync",   action: onAccount },
   ];
+
+  return (
+    <>
+      <p className={TOOLS_HEADING}>Tools</p>
+      {tools.map(({ icon, label, action }) => (
+        <ToolRow key={label} icon={icon} label={label} onClick={() => { onAction(); action(); }} />
+      ))}
+
+      <div className="my-1.5 h-px bg-border/60 mx-2" />
+
+      <p className={TOOLS_HEADING}>Layout</p>
+      <div className="flex gap-1 px-2 pb-2" role="group" aria-label="Vault layout">
+        {LAYOUTS.map(({ id, label, desc }) => {
+          const Icon = LAYOUT_ICONS[id];
+          const active = layout === id;
+          return (
+            <Tooltip key={id}>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => onLayoutChange(id)}
+                  aria-pressed={active} aria-label={`Layout: ${label}`}
+                  className={cn(
+                    "flex-1 h-9 touch:h-[44px] max-sm:h-[58px] max-sm:flex-col max-sm:gap-[4px] rounded-lg flex items-center justify-center border cursor-pointer transition-colors",
+                    active
+                      ? "border-primary/50 bg-primary/15 text-primary"
+                      : "border-border/60 bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  )}
+                >
+                  <Icon size={15} />
+                  <span className="sm:hidden text-[11px]">{label}</span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="text-[10px]">{label} — {desc.toLowerCase()}</TooltipContent>
+            </Tooltip>
+          );
+        })}
+      </div>
+
+      <p className={TOOLS_HEADING}>View scale</p>
+      <div className="flex items-center justify-between px-2 pb-2">
+        <ZoomControl zoom={zoom} onZoom={onZoom} onReset={onZoomReset} />
+      </div>
+
+      <p className={TOOLS_HEADING}>Theme</p>
+      <div className="flex flex-col gap-1.5 px-2 pb-1.5">
+        <div className="flex gap-1.5" role="group" aria-label="Light themes">
+          {LIGHT_THEMES.map(t => <ThemeSwatch key={t} t={t} active={theme === t} onPick={onThemeChange} />)}
+        </div>
+        <div className="flex gap-1.5" role="group" aria-label="Dark themes">
+          {DARK_THEMES.map(t => <ThemeSwatch key={t} t={t} active={theme === t} onPick={onThemeChange} />)}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ToolsMenu(props: ToolsProps) {
+  const [open, setOpen] = useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
 
   return (
     <div ref={ref} className="relative">
@@ -2364,54 +2522,7 @@ function ToolsMenu({ layout, onLayoutChange, zoom, onZoom, onZoomReset, theme, o
 
       {open && (
         <div className="absolute left-0 bottom-full mb-1 w-[238px] bg-popover border border-border rounded-xl shadow-xl shadow-black/20 p-1.5 z-50">
-          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pt-1.5 pb-1 select-none">Tools</p>
-          {tools.map(({ icon, label, action }) => (
-            <ToolRow key={label} icon={icon} label={label} onClick={() => { setOpen(false); action(); }} />
-          ))}
-
-          <div className="my-1.5 h-px bg-border/60 mx-2" />
-
-          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pb-1 select-none">Layout</p>
-          <div className="flex gap-1 px-2 pb-2" role="group" aria-label="Vault layout">
-            {LAYOUTS.map(({ id, label, desc }) => {
-              const Icon = LAYOUT_ICONS[id];
-              const active = layout === id;
-              return (
-                <Tooltip key={id}>
-                  <TooltipTrigger asChild>
-                    <button
-                      onClick={() => onLayoutChange(id)}
-                      aria-pressed={active} aria-label={`Layout: ${label}`}
-                      className={cn(
-                        "flex-1 h-9 touch:h-[44px] rounded-lg flex items-center justify-center border cursor-pointer transition-colors",
-                        active
-                          ? "border-primary/50 bg-primary/15 text-primary"
-                          : "border-border/60 bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground",
-                      )}
-                    >
-                      <Icon size={15} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="text-[10px]">{label} — {desc.toLowerCase()}</TooltipContent>
-                </Tooltip>
-              );
-            })}
-          </div>
-
-          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pb-1 select-none">View scale</p>
-          <div className="flex items-center justify-between px-2 pb-2">
-            <ZoomControl zoom={zoom} onZoom={onZoom} onReset={onZoomReset} />
-          </div>
-
-          <p className="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest px-2.5 pb-1 select-none">Theme</p>
-          <div className="flex flex-col gap-1.5 px-2 pb-1.5">
-            <div className="flex gap-1.5" role="group" aria-label="Light themes">
-              {LIGHT_THEMES.map(t => <ThemeSwatch key={t} t={t} active={theme === t} onPick={onThemeChange} />)}
-            </div>
-            <div className="flex gap-1.5" role="group" aria-label="Dark themes">
-              {DARK_THEMES.map(t => <ThemeSwatch key={t} t={t} active={theme === t} onPick={onThemeChange} />)}
-            </div>
-          </div>
+          <ToolsPanel {...props} onAction={close} />
         </div>
       )}
     </div>
@@ -2432,7 +2543,7 @@ function LayoutPicker({ layout, onLayoutChange }: { layout: VaultLayout; onLayou
         <TooltipTrigger asChild>
           <Button variant="ghost" size="icon" onClick={() => setOpen(o => !o)}
             aria-label={`Layout: ${current.label}`} aria-expanded={open}
-            className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-white/5">
+            className="h-[26px] w-[26px] touch:h-[44px] touch:w-[44px] text-muted-foreground hover:text-primary hover:bg-secondary">
             <CurrentIcon size={14} />
           </Button>
         </TooltipTrigger>

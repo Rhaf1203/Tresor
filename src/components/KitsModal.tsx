@@ -153,7 +153,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                     disabled={!!exporting}
                     title={exporting ? "Exporting…" : "Export to PDF"}
                     aria-label={exporting === kit.id ? "Exporting…" : `Export ${kit.name} to PDF`}
-                    className="w-[26px] h-[26px] flex items-center justify-center rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer border-none bg-transparent disabled:opacity-40"
+                    className="w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] flex items-center justify-center rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer border-none bg-transparent disabled:opacity-40"
                   >
                     {exporting === kit.id ? <span className="text-[9px]">…</span> : <FileDown size={13} />}
                   </button>
@@ -161,7 +161,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                     onClick={() => handleDelete(kit.id)}
                     title="Delete kit"
                     aria-label={`Delete kit ${kit.name}`}
-                    className="w-[26px] h-[26px] flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer border-none bg-transparent"
+                    className="w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer border-none bg-transparent"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -169,7 +169,7 @@ export default function KitsModal({ profileId, userId, kits, documents, encKey, 
                     onClick={() => setExpandedId(isOpen ? null : kit.id)}
                     aria-label={isOpen ? `Collapse ${kit.name}` : `Expand ${kit.name}`}
                     aria-expanded={isOpen}
-                    className="w-[26px] h-[26px] flex items-center justify-center rounded text-muted-foreground hover:bg-secondary transition-colors cursor-pointer border-none bg-transparent"
+                    className="w-[26px] h-[26px] touch:w-[44px] touch:h-[44px] flex items-center justify-center rounded text-muted-foreground hover:bg-secondary transition-colors cursor-pointer border-none bg-transparent"
                   >
                     <ChevronDown size={13} className={cn("transition-transform", isOpen && "rotate-180")} />
                   </button>

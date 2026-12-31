@@ -118,7 +118,7 @@ export default function PreviewModal({ doc, encKey, onClose }: Props) {
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent showCloseButton={false} className="w-[90vw] max-w-[90vw] sm:max-w-[90vw] h-[90vh] p-0 gap-0 bg-card border-border flex flex-col">
+      <DialogContent showCloseButton={false} className="w-[90vw] max-w-[90vw] sm:max-w-[90vw] h-[90dvh] p-0 gap-0 bg-card border-border flex flex-col">
         <DialogHeader className="px-4 py-3 border-b border-border shrink-0 flex-row items-center justify-between">
           <DialogTitle className="text-sm font-medium text-foreground truncate pr-4">
             {doc.name}
